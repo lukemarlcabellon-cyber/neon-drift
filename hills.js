@@ -101,19 +101,31 @@ export function applyHills(root) {
 }
 
 // Airtime: if the road drops away faster than gravity pulls the car down, it takes off.
-// ground = { y, sx } under the car. Returns how hard it landed (m/s), or 0.
-const POP = 1.4; // a little extra lift so jumps are easy to feel
+// ground = { y, sx } under the car. Sets car.tilt (the body's slope) and returns the landing speed.
 export function fly(car, ground, dt) {
-  const climb = car.v * ground.sx * Math.sin(car.h); // the road's up or down speed under the car
-  const was = car.air;
-  const vy = (was ? was.vy : car.climb || 0) - 9.81 * dt;
-  const y = (was ? was.y : car.y || 0) + vy * dt;
-  car.climb = climb;
-  if (y > ground.y + (was ? 0 : 0.0015)) {
-    if (was) Object.assign(was, { y, vy });
-    else if (Math.abs(car.v) > 12) car.air = { y, vy: vy > 0 ? vy * POP : vy, sx: ground.sx };
-    return 0;
+  const vx = car.v * Math.sin(car.h); // east-west speed: hills only change along x
+  const climb = vx * ground.sx;
+  car.wait = Math.max(0, (car.wait || 0) - dt); // settle before taking off again
+  let air = car.air, landed = 0;
+  const falling = (car.climb || 0) - climb > 3 * dt; // the road is dropping away right now
+  if (!air && !car.wait && falling && Math.abs(car.v) > 12) {
+    // Take off only for a real jump: a quarter second ahead the car would clear the road.
+    const T = 0.25, ahead = ground.y + (car.climb || 0) * T - 4.905 * T * T;
+    if (ahead - heightAt(car.x - HALF + vx * T) > 0.08) air = car.air = { y: ground.y, vy: Math.max(0, car.climb || 0) * 1.2, t: 0 };
   }
-  car.air = null;
-  return was ? Math.max(0, climb - vy) : 0;
+  if (air) {
+    air.y += air.vy * dt - 4.905 * dt * dt;
+    air.vy -= 9.81 * dt;
+    air.t += dt;
+    if (air.t > 0.2 && air.y <= ground.y && air.vy < climb) {
+      landed = climb - air.vy;
+      car.air = null;
+      car.wait = 0.35;
+    } else air.y = Math.max(air.y, ground.y);
+  }
+  car.climb = climb;
+  // The nose turns gradually in the air, and quickly but smoothly on the ground.
+  const ease = 1 - Math.exp(-dt * (car.air ? 2.2 : 14));
+  car.tilt = (car.tilt ?? ground.sx) + (ground.sx - (car.tilt ?? ground.sx)) * ease;
+  return landed;
 }

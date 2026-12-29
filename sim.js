@@ -42,6 +42,8 @@ export function placeCar(car, p) {
   car.v = 0;
   car.air = null;
   car.climb = 0;
+  car.tilt = undefined;
+  car.wait = 0;
   car.y = p.y || 0;
   car.steer = 0;
   car.gear = "D";

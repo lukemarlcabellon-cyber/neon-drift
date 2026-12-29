@@ -25,7 +25,7 @@ import { G, inGarage, garageSurface } from "./garage.js";
 import { setCarLevel } from "./hills.js";
 // Height and slope under the car: car park floors, otherwise the terrain.
 function carGround() {
-  if (car.air) return { y: car.air.y, sx: car.air.sx }; // in the air
+  if (car.air) return { y: car.air.y, sx: car.tilt }; // in the air
   if (world && world.kind === "roam" && inGarage(car.x, car.z)) return garageSurface(car.x, car.z, car.y || 0);
   const wx = world ? car.x - world.w / 2 : 0;
   return { y: heightAt(wx), sx: slopeAt(wx) };
@@ -464,6 +464,8 @@ for (const o of [...player.group.children]) {
 }
 player.group.add(sprung);
 const spring = () => ({ x: 0, v: 0 });
+const wheelRest = new Map([...wheelSet].map((w) => [w, w.position.y]));
+let droop = 0;
 const sus = { pitch: spring(), roll: spring(), heave: spring(), t: 0, v: 0, h: 0, grade: 0 };
 function stepSpring(s, target, dt) {
   s.v += (110 * (target - s.x) - 8 * s.v) * dt; // about 1.7 Hz, a small rebound
@@ -476,17 +478,20 @@ function updateSuspension() {
   const accel = clip((car.v - sus.v) / dt);
   const side = clip(car.v * Math.atan2(Math.sin(car.h - sus.h), Math.cos(car.h - sus.h)) / dt);
   // Crests, dips and collisions bounce the body.
-  sus.heave.v += Math.max(-0.5, Math.min(0.5, -((car.grade || 0) - sus.grade) * car.v * 0.6));
+  if (!car.air) sus.heave.v += Math.max(-0.5, Math.min(0.5, -((car.grade || 0) - sus.grade) * car.v * 0.6));
   if (game.shake > 0.3) sus.heave.v += (Math.random() - 0.5) * game.shake * 0.25;
   Object.assign(sus, { t: clockT, v: car.v, h: car.h, grade: car.grade || 0 });
   for (let left = dt; left > 0; left -= 1 / 120) {
     const step = Math.min(left, 1 / 120);
     stepSpring(sus.pitch, -accel * 0.0058, step); // dive on braking, squat on gas
     stepSpring(sus.roll, side * 0.006, step);     // lean out of corners
-    stepSpring(sus.heave, 0, step);
+    stepSpring(sus.heave, car.air ? 0.07 : 0, step); // the body lifts off its springs
   }
   sprung.rotation.set(sus.pitch.x, 0, sus.roll.x);
-  sprung.position.y = Math.max(-0.07, Math.min(0.07, sus.heave.x));
+  sprung.position.y = Math.max(-0.13, Math.min(0.08, sus.heave.x));
+  // Wheels hang down in the air and come back up as the car lands.
+  droop += ((car.air ? 0.1 : 0) - droop) * (1 - Math.exp(-dt * (car.air ? 7 : 25)));
+  wheelRest.forEach((y, w) => { w.position.y = y - droop; });
 }
 
 // Turn signals (Z / X), first-person look (drag, B) and chase free view (drag to orbit, wheel/pinch to zoom)
@@ -1519,13 +1524,14 @@ function update(dt) {
   car.air = flying;
   if (world.kind === "roam" && !inGarage(car.x, car.z)) {
     const landed = fly(car, under, dt);
-    if (landed > 1.5) { // thump: the springs compress and the wheels chirp
-      sus.heave.v -= Math.min(0.9, landed * 0.16);
+    if (landed > 1.2) { // the springs take the hit
+      sus.heave.v -= Math.min(1.4, landed * 0.24);
       sus.pitch.v += Math.min(0.5, landed * 0.06);
-      game.shake = Math.min(0.3, landed * 0.04);
-      sound.collision();
+      game.shake = Math.min(0.25, landed * 0.03);
+      if (landed > 3) sound.collision();
     }
-    if (car.air) { under.y = car.air.y; under.sx = car.air.sx; }
+    if (car.air) under.y = car.air.y;
+    under.sx = car.tilt;
   } else car.air = null;
   car.y = under.y;
   car.grade = under.sx * Math.sin(car.h);
@@ -1760,13 +1766,13 @@ function updateLaunchHud() {
 function updateVisuals(dt, now) {
   const wp = worldPos();
   // Slight body shake that grows with RPM (a bit more during a launch run).
-  const engVib = state === "playing" && camMode !== "fp" ? 0.002 + 0.009 * (car.rpm / REDLINE) + (car.launchRun ? 0.006 : 0) : 0;
+  const engVib = state === "playing" && camMode !== "fp" && !car.air ? 0.002 + 0.009 * (car.rpm / REDLINE) + (car.launchRun ? 0.006 : 0) : 0;
   player.group.position.set(
     wp.x + Math.sin(clockT * 117) * engVib * 0.6,
     carGround().y + Math.sin(clockT * 143) * engVib,
     wp.z + Math.cos(clockT * 109) * engVib * 0.6,
   );
-  const slope = carGround().sx;
+  const slope = world && world.kind === "roam" && !inGarage(car.x, car.z) ? car.tilt ?? carGround().sx : carGround().sx;
   player.group.rotation.order = "YXZ";
   player.group.rotation.set(-Math.atan(slope * Math.sin(car.h)), car.h,
     Math.atan(slope * Math.cos(car.h)) + Math.sin(clockT * 121) * engVib * 0.12);
