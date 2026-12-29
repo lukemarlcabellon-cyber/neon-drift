@@ -1572,8 +1572,8 @@ export function createRoadReflector() {
   return {
     mesh: plane,
     setSize(w, h) {
-      const rw = Math.max(128, Math.min(768, Math.floor(w * 0.5)));
-      const rh = Math.max(128, Math.min(768, Math.floor(h * 0.5)));
+      const rw = Math.max(128, Math.min(256, Math.floor(w * 0.25)));
+      const rh = Math.max(128, Math.min(256, Math.floor(h * 0.25)));
       if (rt.width !== rw || rt.height !== rh) rt.setSize(rw, rh);
     },
     render(renderer, scene, camera, worldGroup, player) {
@@ -1599,16 +1599,18 @@ export function createRoadReflector() {
       textureMatrix.copy(bias).multiply(vCam.projectionMatrix).multiply(vCam.matrixWorldInverse);
       mat.uniforms.uCamPos.value.copy(_camPos);
 
-      // Hide flat ground decals during reflection pass so only above-ground neon/cars/buildings reflect
+      // Hide cached flat ground decals during reflection pass (avoids traversing worldGroup every frame)
       const hidden = [];
-      const hideGround = (o) => {
-        if (o.visible && o.userData && o.userData.isGround) {
-          o.visible = false;
-          hidden.push(o);
-        }
-      };
       plane.visible = false;
-      if (worldGroup) worldGroup.traverse(hideGround);
+      if (worldGroup) {
+        if (!worldGroup._groundList) {
+          worldGroup._groundList = [];
+          worldGroup.traverse((o) => { if (o.userData && o.userData.isGround) worldGroup._groundList.push(o); });
+        }
+        for (const o of worldGroup._groundList) {
+          if (o.visible) { o.visible = false; hidden.push(o); }
+        }
+      }
       if (player) {
         for (const p of [player.glow, player.pool, player.tailPool, player.revPool]) {
           if (p && p.visible) { p.visible = false; hidden.push(p); }

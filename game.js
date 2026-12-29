@@ -323,7 +323,7 @@ function drawDial(g, o) {
   const ca = Math.cos(a), sa = Math.sin(a);
   g.save();
   g.shadowColor = "#ff3b5c";
-  g.shadowBlur = 10;
+  // shadowBlur skipped for smooth 60fps Canvas 2D rendering
   g.strokeStyle = "#ff4d6d";
   g.lineWidth = 4.2;
   g.lineCap = "round";
@@ -419,7 +419,7 @@ function drawGauges(g, d) {
 
   const lamp = (text, x, y, on, color, size) => {
     g.save();
-    if (on) { g.shadowColor = color; g.shadowBlur = 8; }
+    // shadowBlur skipped for performance
     g.fillStyle = on ? color : "rgba(154, 160, 184, 0.22)";
     g.font = gaugeFont(size, 900);
     g.fillText(text, x, y);
@@ -565,9 +565,9 @@ canvas.addEventListener("wheel", (e) => {
 
 // ---------- Graphics quality ----------
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-sun.shadow.mapSize.set(isTouch ? 1024 : 2048, isTouch ? 1024 : 2048);
-Object.assign(sun.shadow.camera, { left: -46, right: 46, top: 46, bottom: -46, near: 8, far: 165 });
+renderer.shadowMap.type = THREE.PCFShadowMap;
+sun.shadow.mapSize.set(isTouch ? 512 : 1024, isTouch ? 512 : 1024);
+Object.assign(sun.shadow.camera, { left: -32, right: 32, top: 32, bottom: -32, near: 12, far: 130 });
 sun.shadow.bias = -0.0005;
 sun.shadow.normalBias = 0.025;
 sun.shadow.radius = 2.4;
@@ -611,7 +611,7 @@ function applyGraphics() {
   }
   roadReflector.mesh.visible = highGfx;
   player.glow.visible = highGfx;
-  for (const sp of player.headLights) sp.visible = highGfx;
+  player.headLights.forEach((sp, i) => { sp.visible = highGfx && i === 0; });
   drivingFx.setHighGfx(highGfx);
   cockpit.setHighGfx(highGfx);
 
@@ -1827,10 +1827,12 @@ function updateVisuals(dt, now) {
   if (signal && car.steer * signal > 0.2) signalArmed = true;
   if (signalArmed && Math.abs(car.steer) < 0.04) { signal = 0; signalArmed = false; }
   gaugeAcc += dt;
-  if (gaugeAcc >= (isTouch ? 0.09 : 0.03)) {
+  if (gaugeAcc >= (isTouch ? 0.1 : 0.06)) {
     gaugeAcc = 0;
-    drawGauges(dashCtx, gd);
-    dashTex.needsUpdate = true;
+    if (camMode === "fp") {
+      drawGauges(dashCtx, gd);
+      dashTex.needsUpdate = true;
+    }
     if (!gaugesEl.classList.contains("hidden")) drawGauges(gaugeCtx, gd);
   }
 
@@ -1885,7 +1887,8 @@ function frame(now) {
     const p = player.group.position;
     sun.position.set(p.x + 32, p.y + 58, p.z + 22);
     sun.target.position.copy(p);
-    if ((shadowTick++ & 1) === 0) renderer.shadowMap.needsUpdate = true;
+    shadowTick++;
+    if (shadowTick % 3 === 0) renderer.shadowMap.needsUpdate = true;
     roadReflector.mesh.position.set(p.x, 0.026, p.z);
     roadReflector.mesh.visible = p.y < 0.02; // flat mirror: level ground only
   }
@@ -1898,8 +1901,8 @@ function frame(now) {
     cockpit.update(car, player.wheelSpin.rotation.z, dt);
     cockpit.render(renderer, scene);
   }
-  if (highGfx) {
-    if (roadReflector.mesh.visible) roadReflector.render(renderer, scene, camera, worldGroup, player);
+  if (highGfx && roadReflector.mesh.visible && shadowTick % 3 === 1) {
+    roadReflector.render(renderer, scene, camera, worldGroup, player);
   }
   renderer.render(scene, camera);
   requestAnimationFrame(frame);

@@ -237,7 +237,7 @@ export function makeCockpit(player, M, box, eye) {
     return m;
   };
   const view = (fov, aspect, x, y, z, yaw, pitch, rt) => {
-    const cam = new THREE.PerspectiveCamera(fov, aspect, 0.1, 130);
+    const cam = new THREE.PerspectiveCamera(fov, aspect, 0.1, 80);
     cam.rotation.order = "YXZ";
     cam.position.set(x, y, z);
     cam.rotation.set(pitch, yaw, 0);
@@ -339,9 +339,10 @@ export function makeCockpit(player, M, box, eye) {
     },
     render(renderer, scene) {
       turn++;
-      // On Low graphics, throttle mirror refreshes in half to keep phones fast
-      if (!highQuality && turn % (shown.startsWith("R:") ? 2 : 6) !== 0) return;
-      const list = [mirrors[(highQuality ? turn : Math.floor(turn / (shown.startsWith("R:") ? 2 : 6))) % 4]];
+      // Throttle mirror refreshes (every 3rd frame on HI, every 8th frame on LO) to avoid 3-4x full-scene renders per frame.
+      const step = highQuality ? (shown.startsWith("R:") ? 2 : 3) : (shown.startsWith("R:") ? 4 : 8);
+      if (turn % step !== 0) return;
+      const list = [mirrors[Math.floor(turn / step) % 4]];
       if (shown.startsWith("R:") && turn % 2 === 0) list.push(park);
       const prevShadow = renderer.shadowMap.autoUpdate;
       renderer.shadowMap.autoUpdate = false;
