@@ -2064,3 +2064,19 @@ syncMuteBtn();
 showMenu();
 resize();
 requestAnimationFrame(frame);
+
+// Phones and tablets: landscape only. Pause while held upright.
+const portraitTouch = window.matchMedia("(orientation: portrait) and (pointer: coarse)");
+function checkRotation() {
+  if (portraitTouch.matches) { clearInput(); pauseGame(); }
+}
+portraitTouch.addEventListener("change", checkRotation);
+// pauseGame only acts during play, so also check when a level starts upright.
+window.addEventListener("pointerup", () => setTimeout(checkRotation, 0));
+// Android can lock the rotation in fullscreen. iPhone can't, so the player turns the phone.
+document.getElementById("rotate-btn").addEventListener("click", async () => {
+  try {
+    await document.documentElement.requestFullscreen();
+    await screen.orientation.lock("landscape");
+  } catch (e) { /* not supported: the message stays until the phone is turned */ }
+});
