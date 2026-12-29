@@ -583,6 +583,50 @@ try {
   if (saved) highGfx = saved === "high";
 } catch (e) { /* ignore */ }
 
+const TOD_PRESETS = [
+  { id: "night", label: "NGT", bg: 0x05050d, fog: 0x060611, hemiSky: 0x9cb4ff, hemiGnd: 0x1e1336, hemiI: 1.05, sunCol: 0xe4ecff, sunI: 1.75, sunOff: [32, 58, 22], exp: 1.08, glow: 1 },
+  { id: "dusk",  label: "DSK", bg: 0x261538, fog: 0x3b1f47, hemiSky: 0xffa07a, hemiGnd: 0x2d1c3d, hemiI: 1.35, sunCol: 0xffb36b, sunI: 2.2,  sunOff: [58, 24, 18], exp: 1.12, glow: 0.65 },
+  { id: "day",   label: "DAY", bg: 0x82b0e0, fog: 0xa2c3e6, hemiSky: 0xf0f7ff, hemiGnd: 0x626b80, hemiI: 1.65, sunCol: 0xfff6e5, sunI: 2.35, sunOff: [28, 72, 24], exp: 0.96, glow: 0 },
+];
+let todIdx = 0;
+try {
+  const savedTod = localStorage.getItem("neondrift_tod");
+  const found = TOD_PRESETS.findIndex((p) => p.id === savedTod);
+  if (found >= 0) todIdx = found;
+} catch (e) { /* ignore */ }
+
+function applyTimeOfDay() {
+  const p = TOD_PRESETS[todIdx];
+  scene.background.setHex(p.bg);
+  scene.fog.color.setHex(p.fog);
+  hemiLight.color.setHex(p.hemiSky);
+  hemiLight.groundColor.setHex(p.hemiGnd);
+  hemiLight.intensity = p.hemiI;
+  sun.color.setHex(p.sunCol);
+  sun.intensity = p.sunI;
+  renderer.toneMappingExposure = p.exp;
+  // Tone down emissive windows & night halos in daylight
+  if (gfx.mats && gfx.mats.bldgVariants) {
+    for (const bm of gfx.mats.bldgVariants) {
+      if (bm && bm.emissiveIntensity !== undefined) bm.emissiveIntensity = p.glow > 0 ? (p.id === "dusk" ? 0.55 : 1.0) : 0.08;
+    }
+  }
+  const nightGlow = p.glow > 0;
+  player.glow.visible = highGfx && nightGlow;
+  player.headLights.forEach((sp, i) => { sp.visible = highGfx && nightGlow && i === 0; });
+  for (const hm of haloMats) hm.opacity = p.id === "night" ? 0.2 : p.id === "dusk" ? 0.12 : 0;
+  const tb = byId("tod-btn");
+  if (tb) {
+    tb.textContent = p.label;
+    tb.title = `Time of day: ${p.id} (T)`;
+  }
+}
+function cycleTimeOfDay() {
+  todIdx = (todIdx + 1) % TOD_PRESETS.length;
+  try { localStorage.setItem("neondrift_tod", TOD_PRESETS[todIdx].id); } catch (e) { /* ignore */ }
+  applyTimeOfDay();
+}
+
 function applyGraphics() {
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isTouch ? 1.75 : 2));
   renderer.shadowMap.enabled = highGfx;
@@ -627,6 +671,7 @@ function applyGraphics() {
     }
   });
 
+  applyTimeOfDay();
   const b = byId("gfx-btn");
   b.textContent = highGfx ? "HI" : "LO";
   b.title = `Graphics: ${highGfx ? "High" : "Low"}`;
@@ -1885,7 +1930,8 @@ function frame(now) {
   updateMap(dt);
   if (highGfx) { // shadows & wet-road reflection follow the car (shadow pass runs every 2nd frame)
     const p = player.group.position;
-    sun.position.set(p.x + 32, p.y + 58, p.z + 22);
+    const so = TOD_PRESETS[todIdx].sunOff;
+    sun.position.set(p.x + so[0], p.y + so[1], p.z + so[2]);
     sun.target.position.copy(p);
     shadowTick++;
     if (shadowTick % 3 === 0) renderer.shadowMap.needsUpdate = true;
@@ -1937,6 +1983,7 @@ window.addEventListener("keydown", (e) => {
   }
   if (state !== "playing" || e.repeat) return;
   if (k === "c") cycleCamera();
+  if (k === "t") cycleTimeOfDay();
   else if (k === "l") toggleLaunch();
   else if (k === "z") setSignal(-1);
   else if (k === "x") setSignal(1);
@@ -2069,6 +2116,10 @@ for (const [id, s] of [["sig-l", -1], ["sig-r", 1]]) {
 }
 byId("full-btn").addEventListener("click", (e) => { e.currentTarget.blur(); toggleFullscreen(); });
 if (!document.documentElement.requestFullscreen) byId("full-btn").classList.add("hidden");
+byId("tod-btn").addEventListener("click", (e) => {
+  e.currentTarget.blur();
+  cycleTimeOfDay();
+});
 byId("gfx-btn").addEventListener("click", (e) => {
   e.currentTarget.blur();
   highGfx = !highGfx;
