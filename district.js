@@ -135,18 +135,29 @@ export function addDistrict(g, wd, M) {
   }
 }
 
-// Hide things that are far away (the big ground and road meshes stay).
+// Hide far objects using squared distance (no sqrt) and 2-tier LOD (props cull closer than tall buildings).
 export function makeCuller(group) {
   const box = new THREE.Box3(), size = new THREE.Vector3();
   const items = [];
   for (const o of group.children) {
     if (!o.visible) continue;
     box.setFromObject(o);
-    if (box.isEmpty() || box.getSize(size).length() > 60) continue;
-    items.push({ o, c: box.getCenter(new THREE.Vector3()) });
+    if (box.isEmpty()) continue;
+    box.getSize(size);
+    if (size.length() > 60) continue;
+    const isSmall = size.y < 5 && Math.max(size.x, size.z) < 10;
+    items.push({ o, x: (box.min.x + box.max.x) * 0.5, z: (box.min.z + box.max.z) * 0.5, isSmall });
   }
   return (p, far) => {
-    for (const { o, c } of items) o.visible = Math.hypot(c.x - p.x, c.z - p.z) < far;
+    const far2 = far * far;
+    const propFar = far * 0.72;
+    const propFar2 = propFar * propFar;
+    for (const it of items) {
+      const dx = it.x - p.x, dz = it.z - p.z;
+      const limit2 = it.isSmall ? propFar2 : far2;
+      const vis = dx * dx + dz * dz < limit2;
+      if (it.o.visible !== vis) it.o.visible = vis;
+    }
   };
 }
 

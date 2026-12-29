@@ -338,6 +338,44 @@ export function satCarRect(cx, cz, h, r) {
   return { x: px, z: pz, depth: best };
 }
 
+const GRID_CELL = 24;
+function getSpatialGrid(world) {
+  if (world._grid) return world._grid;
+  const map = new Map();
+  const large = [];
+  for (const o of world.obstacles) {
+    if (o.kind === "bound") { large.push(o); continue; }
+    const x0 = Math.floor(o.x / GRID_CELL), x1 = Math.floor((o.x + o.w) / GRID_CELL);
+    const z0 = Math.floor(o.z / GRID_CELL), z1 = Math.floor((o.z + o.d) / GRID_CELL);
+    if ((x1 - x0 + 1) * (z1 - z0 + 1) > 16) { large.push(o); continue; }
+    for (let gx = x0; gx <= x1; gx++) {
+      for (let gz = z0; gz <= z1; gz++) {
+        const key = `${gx},${gz}`;
+        let list = map.get(key);
+        if (!list) { list = []; map.set(key, list); }
+        list.push(o);
+      }
+    }
+  }
+  return (world._grid = { map, large });
+}
+
+export function queryObstacles(world, x, z, pad = 4) {
+  const { map, large } = getSpatialGrid(world);
+  const out = [...large];
+  const seen = new Set();
+  const x0 = Math.floor((x - pad) / GRID_CELL), x1 = Math.floor((x + pad) / GRID_CELL);
+  const z0 = Math.floor((z - pad) / GRID_CELL), z1 = Math.floor((z + pad) / GRID_CELL);
+  for (let gx = x0; gx <= x1; gx++) {
+    for (let gz = z0; gz <= z1; gz++) {
+      const list = map.get(`${gx},${gz}`);
+      if (!list) continue;
+      for (const o of list) if (!seen.has(o)) { seen.add(o); out.push(o); }
+    }
+  }
+  return out;
+}
+
 export function resolveCollisions(car, world) {
   let hit = null;
   const r = world.kind === "roam" ? railHit(car) : null;
@@ -346,9 +384,10 @@ export function resolveCollisions(car, world) {
     car.z += r.z;
     hit = { depth: r.depth, x: r.x, z: r.z, o: { kind: "barrier" } };
   }
+  const nearby = queryObstacles(world, car.x, car.z, 4);
   for (let iter = 0; iter < 4; iter++) {
     let found = false;
-    for (const o of world.obstacles) {
+    for (const o of nearby) {
       if (o.y1 !== undefined && ((car.y || 0) < o.y0 || (car.y || 0) > o.y1)) continue;
       if (Math.abs(car.x - (o.x + o.w / 2)) > o.w / 2 + 3) continue;
       if (Math.abs(car.z - (o.z + o.d / 2)) > o.d / 2 + 3) continue;

@@ -3,7 +3,7 @@ import * as THREE from "./vendor/three.module.min.js";
 import {
   CAR, IDLE_RPM, REDLINE, ALMOST_STOP, GEAR_TOPS_KMH,
   makeCar, placeCar, setGear, shiftUp, shiftDown, gearLabel,
-  stepCar, resolveCollisions, penetration, carInsideBay, makeRoamWorld, CHALLENGES,
+  stepCar, resolveCollisions, queryObstacles, penetration, carInsideBay, makeRoamWorld, CHALLENGES,
 } from "./sim.js";
 import { makeCockpit } from "./cockpit.js";
 import {
@@ -584,9 +584,13 @@ try {
 } catch (e) { /* ignore */ }
 
 function applyGraphics() {
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, highGfx ? (isTouch ? 1.75 : 2) : isTouch ? autoScale.value : 1.25));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isTouch ? 1.75 : 2));
   renderer.shadowMap.enabled = highGfx;
+  renderer.shadowMap.autoUpdate = false;
+  if (highGfx) renderer.shadowMap.needsUpdate = true;
   sun.castShadow = highGfx;
+  camera.far = highGfx ? 420 : 220;
+  camera.updateProjectionMatrix();
   scene.environment = highGfx ? gfx.skyTex : null;
   scene.fog.density = highGfx ? 0.0042 : 0.0062;
 
@@ -832,6 +836,13 @@ function loadWorld(wd) {
   if (wd.kind === "roam") addDistrict(worldGroup, wd, M);
   mergeStatic(worldGroup, new Set(targetFx ? [targetFx.fill, targetFx.pm] : []));
   cull = makeCuller(worldGroup);
+  worldGroup.updateMatrixWorld(true);
+  worldGroup.traverse((o) => {
+    if (o !== worldGroup) {
+      o.matrixAutoUpdate = false;
+      o.updateMatrix();
+    }
+  });
   scene.add(worldGroup);
   drivingFx.clear();
   applyGraphics();
@@ -1640,7 +1651,7 @@ function clampChase(from, to) {
   if (len < 1e-4) return to;
   _dir.divideScalar(len);
   let best = 1;
-  for (const o of world.obstacles) {
+  for (const o of queryObstacles(world, car.x, car.z, 20)) {
     if (o.kind !== "building" && o.kind !== "barrier" && o.kind !== "house") continue;
     const x0 = o.x - world.w / 2 - 0.55, z0 = o.z - world.d / 2 - 0.55;
     const t = rayBox(from.x, from.y, from.z, _dir.x, _dir.y, _dir.z,
@@ -1843,6 +1854,7 @@ const FIXED_DT = 1 / 60;
 let last = performance.now();
 let clockT = 0;
 let physAcc = 0;
+let shadowTick = 0;
 
 function frame(now) {
   if (isTouch && !highGfx) autoScale.tick(now);
@@ -1869,10 +1881,11 @@ function frame(now) {
 
   updateVisuals(dt, now);
   updateMap(dt);
-  if (highGfx) { // shadows & wet-road reflection follow the car
+  if (highGfx) { // shadows & wet-road reflection follow the car (shadow pass runs every 2nd frame)
     const p = player.group.position;
     sun.position.set(p.x + 32, p.y + 58, p.z + 22);
     sun.target.position.copy(p);
+    if ((shadowTick++ & 1) === 0) renderer.shadowMap.needsUpdate = true;
     roadReflector.mesh.position.set(p.x, 0.026, p.z);
     roadReflector.mesh.visible = p.y < 0.02; // flat mirror: level ground only
   }

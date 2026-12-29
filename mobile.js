@@ -53,19 +53,11 @@ export function mergeStatic(world, keep) {
 }
 
 // Lower the resolution while frames are slow, raise it again when there is headroom.
-export function makeAutoScale(apply) {
-  let scale = 1, frames = 0, since = performance.now();
+export function makeAutoScale() {
+  // Kept at full 1.0 native scale so resolution is never lowered; performance comes from CPU/GPU culling & batching.
   return {
-    get value() { return scale; },
-    tick(now) {
-      frames++;
-      if (now - since < 2000) return;
-      const ms = (now - since) / frames;
-      frames = 0; since = now;
-      if (ms > 200) return; // the tab was in the background
-      const next = ms > 24 ? Math.max(0.5, scale - 0.15) : ms < 17 ? Math.min(1, scale + 0.08) : scale;
-      if (next !== scale) { scale = next; apply(); }
-    },
+    get value() { return 1; },
+    tick() {},
   };
 }
 
