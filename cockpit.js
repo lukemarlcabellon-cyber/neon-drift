@@ -267,8 +267,9 @@ export function makeCockpit(player, M, box, eye) {
   infoTex.colorSpace = THREE.SRGBColorSpace;
   const screen = panel(infoTex, 0.25, 0.156, -0.04, 0.97, 0.57, 0.028, false);
   let shown = "";
-  function drawInfo(gear, auto) {
-    const key = `${gear}:${auto ? 1 : 0}`;
+  function drawInfo(gear, trans) {
+    const label = trans === "cvt" ? "CVT" : trans === "auto" || trans === true ? "AUTOMATIC" : "MANUAL";
+    const key = `${gear}:${label}`;
     if (key === shown) return;
     shown = key;
     const rev = gear === "R";
@@ -304,7 +305,7 @@ export function makeCockpit(player, M, box, eye) {
 
     ctx.fillStyle = "#e9ebf4";
     ctx.font = "700 14px Orbitron, sans-serif";
-    ctx.fillText(`MODE: ${auto ? "AUTOMATIC" : "MANUAL"} · [${gear}]`, 128, 116);
+    ctx.fillText(`MODE: ${label} · [${gear}]`, 128, 116);
     ctx.fillStyle = "#9aa0b8";
     ctx.font = "500 12px Orbitron, sans-serif";
     ctx.fillText("Shift to R for rear camera", 128, 139);
@@ -335,7 +336,7 @@ export function makeCockpit(player, M, box, eye) {
       }
       gasPedal.rotation.x = -car.gas * 0.4;
       brakePedal.rotation.x = -car.brakeAmt * 0.4;
-      drawInfo(car.gear, car.auto);
+      drawInfo(car.gear, car.trans || (car.auto ? "auto" : "manual"));
     },
     render(renderer, scene) {
       turn++;

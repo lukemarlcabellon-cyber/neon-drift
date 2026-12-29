@@ -29,7 +29,7 @@ const UNDERSTEER_SPEED = 14;    // smaller = runs wide sooner (m/s)
 export function makeCar() {
   return {
     x: 0, z: 0, h: 0, v: 0, steer: 0,
-    gear: "D", gearIdx: 1, rpm: IDLE_RPM, revRate: 0, auto: true,
+    gear: "D", gearIdx: 1, rpm: IDLE_RPM, revRate: 0, auto: true, trans: "auto", cvtRatio: 2.6,
     shiftCooldown: 0, throttle: 0, shiftBlip: 0, gas: 0, brakeAmt: 0, grip: TYRE_GRIP, slip: 0,
     t: 0, launchRun: false, launchHold: false, launchEnd: "", launchSlip: 0,
   };
@@ -48,6 +48,7 @@ export function placeCar(car, p) {
   car.steer = 0;
   car.gear = "D";
   car.gearIdx = 1;
+  car.cvtRatio = 2.6;
   car.rpm = IDLE_RPM;
   car.revRate = 0;
   car.shiftCooldown = 0;
@@ -66,7 +67,7 @@ export function placeCar(car, p) {
 
 function topFor(car) {
   if (car.gear === "R") return REV_TOP;
-  if (car.gear === "D") return GEAR_TOPS[car.gearIdx - 1];
+  if (car.gear === "D") return (car.trans || (car.auto ? "auto" : "manual")) === "cvt" ? GEAR_TOPS[4] : GEAR_TOPS[car.gearIdx - 1];
   return 0;
 }
 
@@ -82,12 +83,12 @@ export function setGear(car, g) {
 }
 
 export function gearLabel(car) {
-  if (car.gear === "D") return car.auto ? "D" : String(car.gearIdx);
+  if (car.gear === "D") return (car.trans || (car.auto ? "auto" : "manual")) === "manual" ? String(car.gearIdx) : "D";
   return car.gear;
 }
 
 export function shiftUp(car) {
-  if (car.auto || car.gear !== "D" || car.gearIdx >= 5) return false;
+  if (car.trans !== "manual" || car.gear !== "D" || car.gearIdx >= 5) return false;
   if (Math.abs(car.v) / GEAR_TOPS[car.gearIdx - 1] < 0.24) return false; // too slow for the next gear
   car.gearIdx += 1;
   car.shiftCooldown = 0.25;
@@ -96,7 +97,7 @@ export function shiftUp(car) {
 }
 
 export function shiftDown(car) {
-  if (car.auto || car.gear !== "D" || car.gearIdx <= 1) return false;
+  if (car.trans !== "manual" || car.gear !== "D" || car.gearIdx <= 1) return false;
   if (Math.abs(car.v) > GEAR_TOPS[car.gearIdx - 2]) return false; // would over-rev
   car.gearIdx -= 1;
   car.shiftCooldown = 0.25;
@@ -176,32 +177,49 @@ export function stepCar(car, input, dt) {
   const sr = 3.2 * (unwinding ? Math.max(0.75, calm) : calm) * dt;
   car.steer += clamp(target - car.steer, -sr, sr);
 
-  // Automatic gearbox. "load" follows the pedal slowly: a light press shifts early,
-  // holding the gas holds each gear to high revs, like a real automatic.
-  car.load = moveToward(car.load || 0, throttle, (throttle > (car.load || 0) ? 0.45 : 0.9) * dt);
+  // Transmission mode sync ("auto" | "cvt" | "manual")
+  const modeT = car.trans || (car.auto ? "auto" : "manual");
+  car.auto = modeT === "auto";
+  const isCvt = fwd && modeT === "cvt";
+
+  // Smooth engine load follows the pedal faster on press, calmer on lift.
+  car.load = moveToward(car.load || 0, throttle, (throttle > (car.load || 0) ? 1.15 : 0.85) * dt);
   car.gasHeld = car.gas > 0.6 ? (car.gasHeld || 0) + dt : 0;
-  if (fwd && car.shiftCooldown <= 0) {
+
+  // Automatic & Manual stepped gearbox (skipped when CVT is active in D).
+  if (fwd && !isCvt && car.shiftCooldown <= 0) {
     const v = Math.abs(car.v);
     const i = car.gearIdx;
     const ratio = v / GEAR_TOPS[i - 1];
     const slopeUp = (car.grade || 0) > 0.04, slopeDown = (car.grade || 0) < -0.04;
-    const upRpm = Math.min(6100, 2600 + 3500 * car.load * car.load + (slopeUp ? 1800 : 0)); // hold the gear uphill
+    // Smooth adaptive shift points: light throttle ~2300 rpm, mid ~3800, WOT ~6000 rpm.
+    const upRpm = Math.min(6200, 2250 + 3950 * Math.pow(car.load, 1.35) + (slopeUp ? 1200 : 0));
     const upAt = car.launchRun ? 0.94 : (upRpm - IDLE_RPM) / (REDLINE - IDLE_RPM);
     const lower = i > 1 ? v / GEAR_TOPS[i - 2] : 1;
-    // Kickdown: a fresh, held press at low revs drops one gear.
-    const kick = car.gasHeld > 0.25 && car.gasHeld < 0.4 && car.load < 0.5 && ratio < 0.55 && lower < 0.8;
-    const downAt = brake || slopeDown ? 0.42 : 0.24; // braking downshifts sooner
+    // Responsive real-world kickdown: mashing throttle below 68% of current gear drops down cleanly.
+    const kick = throttle > 0.82 && ratio < 0.68 && lower < 0.84;
+    const downAt = brake || slopeDown ? 0.46 : 0.28;
     let step = 0;
-    // Manual keeps your gear, but drops down by itself as you slow, so it never bogs.
-    const self = car.auto || car.launchRun;
-    if (i > 1 && ((self && kick) || lower < (car.auto ? downAt : 0.24))) step = -1;
-    else if (self && i < 5 && ratio > upAt && !brake && !(slopeDown && car.load < 0.5 && ratio < 0.45)) step = 1;
+    const self = modeT === "auto" || car.launchRun;
+    if (i > 1 && ((self && kick) || lower < (modeT === "auto" ? downAt : 0.24))) step = -1;
+    else if (self && i < 5 && ratio > upAt && !brake && !(slopeDown && car.load < 0.45 && ratio < 0.45)) step = 1;
     if (step) {
       car.gearIdx += step;
-      car.shiftCooldown = car.launchRun ? 0.2 : step > 0 ? 0.9 : 0.5;
-      car.shiftBlip = car.launchRun ? 0.1 : 0.3; // revs then glide to the new gear
-      if (kick) car.load = 0.8;
+      car.shiftCooldown = car.launchRun ? 0.18 : step > 0 ? 0.55 : 0.42;
+      car.shiftBlip = car.launchRun ? 0.08 : 0.2;
+      if (kick) car.load = Math.max(car.load, 0.85);
     }
+  }
+  if (isCvt) {
+    // Keep gearIdx synced softly for any HUD/FX helpers, while ratio moves continuously.
+    const v = Math.abs(car.v);
+    car.gearIdx = clamp(Math.floor(v / (30 / 3.6)) + 1, 1, 5);
+    car.shiftBlip = 0;
+    // Continuous ratio target: 3.4 (short launch) down to 0.58 (tall highway cruise).
+    const speed01 = clamp01(v / (150 / 3.6));
+    const hillBias = clamp((car.grade || 0) * 6, -0.35, 0.7);
+    const targetRatio = clamp(3.1 - speed01 * 2.15 + throttle * 0.75 + hillBias + (brake ? 0.35 : 0), 0.58, 3.4);
+    car.cvtRatio = (car.cvtRatio || 2.6) + (targetRatio - (car.cvtRatio || 2.6)) * (1 - Math.exp(-dt * 2.8));
   }
 
   // Engine speed: idle 800, rises with speed and throttle, redline 6500.
@@ -210,6 +228,15 @@ export function stepCar(car, input, dt) {
   let rpmTarget;
   if (freeRev) {
     rpmTarget = IDLE_RPM + throttle * (REDLINE - IDLE_RPM); // N and P rev to the limiter
+  } else if (isCvt) {
+    // Realistic CVT: holds low rpm when cruising, sweeps to torque peak & holds steady under gas (no shift drops).
+    const v = Math.abs(car.v);
+    const speed01 = clamp01((v - 1.75) / (150 / 3.6 - 1.75));
+    const hillAdd = Math.max(0, (car.grade || 0)) * 5500;
+    const cruiseRpm = IDLE_RPM + 500 + speed01 * 1850;
+    const powerRpm = 2000 + car.load * 3100 + speed01 * 700 + hillAdd;
+    rpmTarget = v < 1.8 && throttle === 0 ? IDLE_RPM : Math.max(cruiseRpm, powerRpm * (0.35 + 0.65 * clamp01(throttle * 1.4 + speed01 * 0.45)));
+    if (brake && v > 6) rpmTarget = Math.max(rpmTarget, 1700 + speed01 * 1200);
   } else {
     // Creep speed (about 6 km/h) is carried at idle; revs climb only above it.
     const rev01 = clamp((Math.abs(car.v) - 1.75) / (top - 1.75), 0, 1);
@@ -248,13 +275,16 @@ export function stepCar(car, input, dt) {
     const base = fwd ? 8 : 4.2;
     const boost = car.launchRun ? 1.15 : 1;
     a = (fwd ? 1 : -1) * throttle * base * boost * torqueCurve(car.rpm) * (1 - 0.5 * ratio * ratio * ratio);
-    if (fwd) {
+    if (fwd && isCvt) {
+      // Continuous ratio multiplier: smooth pull with zero shift interruptions.
+      a *= clamp(0.32 + ((car.cvtRatio || 2.6) - 0.58) * 0.15, 0.34, 0.68) * (1 - 0.35 * ratio);
+    } else if (fwd) {
       // Taller gears multiply torque less, and lug when the revs are too low.
       a *= [1, 0.74, 0.56, 0.46, 0.4][car.gearIdx - 1];
       if (car.gearIdx > 2) a *= car.launchRun ? 1 : 0.15 + 0.85 * clamp01((car.rpm - 1400) / 3000);
     }
   }
-  if (car.shiftBlip > 0 && !car.launchRun) a *= 0.45; // brief torque dip while shifting
+  if (car.shiftBlip > 0 && !car.launchRun && !isCvt) a *= 0.6; // crisp shift torque dip
   car.v += a * dt;
   const grade = car.grade || 0; // rise per metre ahead
   car.v -= 9.81 * grade / Math.hypot(1, grade) * dt; // gravity, also in N; brakes below hold it

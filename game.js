@@ -397,14 +397,15 @@ function drawGauges(g, d) {
   g.font = gaugeFont(58, 900);
   g.fillText(d.gear, 256, 98);
 
-  // Transmission mode pill
-  g.fillStyle = d.auto ? "rgba(125, 255, 178, 0.14)" : "rgba(255, 209, 102, 0.16)";
+  // Transmission mode pill (AUTO / CVT / MANUAL)
+  const tm = d.trans || (d.auto ? "auto" : "manual");
+  g.fillStyle = tm === "cvt" ? "rgba(94, 242, 255, 0.16)" : tm === "auto" ? "rgba(125, 255, 178, 0.14)" : "rgba(255, 209, 102, 0.16)";
   g.beginPath();
   g.roundRect(220, 142, 72, 22, 11);
   g.fill();
-  g.fillStyle = d.auto ? "#7dffb2" : "#ffd166";
+  g.fillStyle = tm === "cvt" ? "#5ef2ff" : tm === "auto" ? "#7dffb2" : "#ffd166";
   g.font = gaugeFont(12, 700);
-  g.fillText(d.auto ? "AUTO" : "MANUAL", 256, 153);
+  g.fillText(tm === "cvt" ? "CVT" : tm === "auto" ? "AUTO" : "MANUAL", 256, 153);
 
   // Pedal bars (brake left, throttle right)
   const brk = Math.min(1, d.brake || 0);
@@ -1328,8 +1329,9 @@ function syncUi() {
   for (const h of hudChEls) h.classList.toggle("hidden", !(mode === "challenge" && inGame));
   camBtn.classList.toggle("hidden", !inGame);
   transBtn.classList.toggle("hidden", !inGame);
-  transBtn.textContent = car.auto ? "A" : "M";
-  transBtn.setAttribute("aria-label", car.auto ? "Gearbox: automatic. Switch to manual" : "Gearbox: manual. Switch to automatic");
+  const _tm = car.trans || (car.auto ? "auto" : "manual");
+  transBtn.textContent = _tm === "cvt" ? "C" : _tm === "auto" ? "A" : "M";
+  transBtn.setAttribute("aria-label", `Gearbox: ${_tm}. Tap to cycle Auto / CVT / Manual`);
   gaugesEl.classList.toggle("hidden", camMode === "fp" || !inGame);
   lcBtn.classList.toggle("hidden", !(inGame && mode === "roam"));
   lcBtn.classList.toggle("armed", launch.armed || launch.run);
@@ -1445,7 +1447,7 @@ function showPaused() {
       <label>Seat height <input type="range" data-view="seat" min="-8" max="10" value="${view.seat}"></label>
       <label>Field of view <input type="range" data-view="fov" min="-10" max="12" value="${view.fov}"></label>
       <button class="btn btn-ghost" type="button" data-action="camera">Camera: ${CAM_NAMES[camMode]}</button>
-      <button class="btn btn-ghost" type="button" data-action="trans">Gearbox: ${car.auto ? "Automatic" : "Manual"}</button>
+      <button class="btn btn-ghost" type="button" data-action="trans">Gearbox: ${(car.trans || (car.auto ? "auto" : "manual")) === "cvt" ? "CVT" : (car.trans || (car.auto ? "auto" : "manual")) === "auto" ? "Automatic" : "Manual"}</button>
       <button class="btn btn-ghost" type="button" data-action="menu">Back to menu</button>
     </div>
   `);
@@ -1563,11 +1565,13 @@ function cycleCamera() {
 }
 
 function toggleTransmission() {
-  if (car.auto) {
-    car.auto = false; // keep the current gear
-  } else {
-    car.auto = true;
-    if (car.gear === "D") car.gearIdx = Math.min(5, car.gearIdx);
+  const cur = car.trans || (car.auto ? "auto" : "manual");
+  car.trans = cur === "auto" ? "cvt" : cur === "cvt" ? "manual" : "auto";
+  car.auto = car.trans === "auto";
+  if (car.trans === "cvt") {
+    car.cvtRatio = Math.max(0.58, Math.min(3.4, 3.1 - (Math.abs(car.v) / (150 / 3.6)) * 2.15));
+  } else if (car.gear === "D") {
+    car.gearIdx = Math.min(5, Math.max(1, car.gearIdx));
   }
   syncUi();
   if (state === "paused") showPaused();
@@ -1718,7 +1722,7 @@ function updateCamera(dt) {
   const vx = Math.sin(clockT * 131) * vib, vy = Math.sin(clockT * 157) * vib * 0.7, vz = Math.cos(clockT * 113) * vib;
 
   if (camMode === "fp") {
-    const targetFov = (camera.aspect < 1 ? 82 : 70) + view.fov;
+    const targetFov = (camera.aspect < 1 ? 72 : 64) + view.fov;
     if (camera.fov !== targetFov) { camera.fov = targetFov; camera.updateProjectionMatrix(); }
     camera.up.set(0, 1, 0);
     if (look.id === null) { // ease back to the road after a drag
@@ -1756,7 +1760,7 @@ function updateCamera(dt) {
   }
   orbit.yaw = Math.atan2(Math.sin(orbit.yaw), Math.cos(orbit.yaw));
 
-  if (camera.fov !== 62) { camera.fov = 62; camera.updateProjectionMatrix(); }
+  if (camera.fov !== 55) { camera.fov = 55; camera.updateProjectionMatrix(); }
   camera.up.set(0, 1, 0);
   const gy = carGround().y;
   _target.set(wp.x, gy + 1.3, wp.z);
@@ -1860,6 +1864,7 @@ function updateVisuals(dt, now) {
     rpm: car.rpm,
     gear: gearLabel(car),
     auto: car.auto,
+    trans: car.trans || (car.auto ? "auto" : "manual"),
     gas: car.gas,
     brake: car.brakeAmt,
     left: signal === -1 && now % 800 < 420,
@@ -1872,7 +1877,7 @@ function updateVisuals(dt, now) {
   if (signal && car.steer * signal > 0.2) signalArmed = true;
   if (signalArmed && Math.abs(car.steer) < 0.04) { signal = 0; signalArmed = false; }
   gaugeAcc += dt;
-  if (gaugeAcc >= (isTouch ? 0.1 : 0.06)) {
+  if (gaugeAcc >= (isTouch ? 0.05 : 0.03)) {
     gaugeAcc = 0;
     if (camMode === "fp") {
       drawGauges(dashCtx, gd);
