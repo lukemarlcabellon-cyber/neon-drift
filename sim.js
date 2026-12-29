@@ -1,0 +1,558 @@
+// NEON DRIFT — simulation core. No DOM, no rendering.
+// Units: meters, seconds, radians. Heading h: forward = (sin h, 0, cos h); +Z is "south" on the map.
+
+import { G, garageWalls, inGarage, garageSurface } from "./garage.js";
+
+export const CAR = { hw: 0.95, hl: 2.15, wheelbase: 2.7, maxSteer: 0.6 };
+export const IDLE_RPM = 800;
+export const REDLINE = 6500;
+export const GEAR_TOPS_KMH = [30, 60, 90, 120, 150];
+export const GEAR_TOPS = GEAR_TOPS_KMH.map((k) => k / 3.6);
+export const LAUNCH_RPM = 4000;
+export const LAUNCH_TOP = 100 / 3.6; // launch control ends at 100 km/h
+const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
+export const REV_TOP_KMH = 30;
+export const REV_TOP = REV_TOP_KMH / 3.6;
+export const ALMOST_STOP = 1.5 / 3.6; // P and R are accepted only below this speed
+
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const moveToward = (v, t, step) => (v < t ? Math.min(t, v + step) : Math.max(t, v - step));
+
+// Handling. Steering is sharp up to PARK_SPEED; above it the car understeers.
+export const PARK_SPEED = 20 / 3.6;
+export const TYRE_GRIP = 9.2;   // sideways grip when coasting (m/s^2)
+export const GRIP_ON_GAS = 7.4; // drive force uses some of the grip
+export const GRIP_BRAKING = 10.2; // weight on the front tyres
+const UNDERSTEER_SPEED = 14;    // smaller = runs wide sooner (m/s)
+
+// ---------- Car state ----------
+export function makeCar() {
+  return {
+    x: 0, z: 0, h: 0, v: 0, steer: 0,
+    gear: "D", gearIdx: 1, rpm: IDLE_RPM, revRate: 0, auto: true,
+    shiftCooldown: 0, throttle: 0, shiftBlip: 0, gas: 0, brakeAmt: 0, grip: TYRE_GRIP, slip: 0,
+    t: 0, launchRun: false, launchHold: false, launchEnd: "", launchSlip: 0,
+  };
+}
+
+export function placeCar(car, p) {
+  car.x = p.x;
+  car.z = p.z;
+  car.h = p.h;
+  car.v = 0;
+  car.y = p.y || 0;
+  car.steer = 0;
+  car.gear = "D";
+  car.gearIdx = 1;
+  car.rpm = IDLE_RPM;
+  car.revRate = 0;
+  car.shiftCooldown = 0;
+  car.throttle = 0;
+  car.shiftBlip = 0;
+  car.gas = 0;
+  car.brakeAmt = 0;
+  car.grip = TYRE_GRIP;
+  car.slip = 0;
+  car.t = 0;
+  car.launchRun = false;
+  car.launchHold = false;
+  car.launchEnd = "";
+  car.launchSlip = 0;
+}
+
+function topFor(car) {
+  if (car.gear === "R") return REV_TOP;
+  if (car.gear === "D") return GEAR_TOPS[car.gearIdx - 1];
+  return 0;
+}
+
+// ---------- Gear selector ----------
+export function setGear(car, g) {
+  if (g !== "P" && g !== "R" && g !== "N" && g !== "D") return false;
+  if (g === car.gear) return true;
+  if ((g === "P" || g === "R") && Math.abs(car.v) > ALMOST_STOP) return false;
+  car.gear = g;
+  car.gearIdx = 1;
+  car.shiftCooldown = 0.25;
+  return true;
+}
+
+export function gearLabel(car) {
+  if (car.gear === "D") return car.auto ? "D" : String(car.gearIdx);
+  return car.gear;
+}
+
+export function shiftUp(car) {
+  if (car.auto || car.gear !== "D" || car.gearIdx >= 5) return false;
+  if (Math.abs(car.v) / GEAR_TOPS[car.gearIdx - 1] < 0.24) return false; // too slow for the next gear
+  car.gearIdx += 1;
+  car.shiftCooldown = 0.25;
+  car.shiftBlip = 0.3;
+  return true;
+}
+
+export function shiftDown(car) {
+  if (car.auto || car.gear !== "D" || car.gearIdx <= 1) return false;
+  if (Math.abs(car.v) > GEAR_TOPS[car.gearIdx - 2]) return false; // would over-rev
+  car.gearIdx -= 1;
+  car.shiftCooldown = 0.25;
+  car.shiftBlip = 0.3;
+  return true;
+}
+
+export function torqueCurve(rpm) {
+  const t = clamp((rpm - IDLE_RPM) / (REDLINE - IDLE_RPM), 0, 1);
+  return 0.62 + 0.38 * Math.sin(Math.PI * t);
+}
+
+// ---------- Physics step ----------
+export function stepCar(car, input, dt) {
+  car.shiftCooldown = Math.max(0, car.shiftCooldown - dt);
+  car.shiftBlip = Math.max(0, car.shiftBlip - dt);
+  const fwd = car.gear === "D";
+  const rev = car.gear === "R";
+  const park = car.gear === "P";
+
+  let throttle = 0;
+  let brake = 0;
+  if (fwd || rev) {
+    if (input.up) throttle = 1;
+    if (input.down) brake = 1;
+  } else if (park) { // P: gas revs the engine, the car stays locked
+    if (input.up) throttle = 1;
+    brake = Math.abs(car.v) > 0.05 ? 1 : 0;
+  } else { // N: gas revs the engine, S brakes
+    if (input.up) throttle = 1;
+    if (input.down) brake = 1;
+  }
+  const neutral = !fwd && !rev && !park;
+  const freeRev = !fwd && !rev; // N and P rev the engine with no drive
+  if (input.hand) { brake = 0; if (!neutral && !park) throttle = 0; }
+
+  // Pedals build up gradually and release quickly, so a short tap is gentle.
+  car.gas = moveToward(car.gas, throttle, (throttle ? (freeRev ? 8 : 1.8) : 6) * dt);
+  car.brakeAmt = moveToward(car.brakeAmt, brake, (brake ? 3 : 8) * dt);
+  throttle = (input.hand && !neutral && !park) || (brake && !neutral) ? 0 : car.gas;
+
+  // ---------- Launch control (D only, from a stop) ----------
+  car.t += dt;
+  const stopped = Math.abs(car.v) < 0.4;
+  const hold = fwd && !!input.launch && input.up && input.down && stopped && !car.launchRun;
+  if (car.launchRun) {
+    if (!input.up || input.down || !fwd) { car.launchRun = false; car.launchEnd = "cut"; }
+    else if (Math.abs(car.v) >= LAUNCH_TOP) { car.launchRun = false; car.launchEnd = "100"; }
+  }
+  // Brake released while gas is still down: go.
+  if (car.launchHold && !hold && fwd && input.up && !input.down && !car.launchRun && Math.abs(car.v) < 1.2) {
+    car.launchRun = true;
+    car.launchEnd = "";
+  }
+  car.launchHold = hold;
+  if (hold) {
+    // Brake and gas together: brake holds the car, engine sits at 4000 rpm.
+    throttle = 1;
+    car.gas = moveToward(car.gas, 1, 5 * dt);
+    brake = 1;
+    car.brakeAmt = moveToward(car.brakeAmt, 1, 6 * dt);
+  }
+  car.launchSlip = car.launchRun ? clamp01(1 - Math.abs(car.v) / (55 / 3.6)) * 0.8 + 0.2 : 0;
+
+  // Front-wheel steering: full lock and quick below 20 km/h, calmer above it.
+  const keys = (input.right ? 1 : 0) - (input.left ? 1 : 0);
+  const sIn = keys || input.axis || 0; // axis: mouse steering, -1 to 1
+  const over = Math.max(0, Math.abs(car.v) - PARK_SPEED);
+  const target = sIn * CAR.maxSteer * (1 - 0.3 * Math.min(1, over / 30));
+  const unwinding = sIn === 0 || target * car.steer < 0;
+  const calm = 1 / (1 + over / 8);
+  const sr = 3.2 * (unwinding ? Math.max(0.75, calm) : calm) * dt;
+  car.steer += clamp(target - car.steer, -sr, sr);
+
+  // Automatic gearbox. "load" follows the pedal slowly: a light press shifts early,
+  // holding the gas holds each gear to high revs, like a real automatic.
+  car.load = moveToward(car.load || 0, throttle, (throttle > (car.load || 0) ? 0.45 : 0.9) * dt);
+  car.gasHeld = car.gas > 0.6 ? (car.gasHeld || 0) + dt : 0;
+  if (fwd && car.shiftCooldown <= 0) {
+    const v = Math.abs(car.v);
+    const i = car.gearIdx;
+    const ratio = v / GEAR_TOPS[i - 1];
+    const slopeUp = (car.grade || 0) > 0.04, slopeDown = (car.grade || 0) < -0.04;
+    const upRpm = Math.min(6100, 2600 + 3500 * car.load * car.load + (slopeUp ? 1800 : 0)); // hold the gear uphill
+    const upAt = car.launchRun ? 0.94 : (upRpm - IDLE_RPM) / (REDLINE - IDLE_RPM);
+    const lower = i > 1 ? v / GEAR_TOPS[i - 2] : 1;
+    // Kickdown: a fresh, held press at low revs drops one gear.
+    const kick = car.gasHeld > 0.25 && car.gasHeld < 0.4 && car.load < 0.5 && ratio < 0.55 && lower < 0.8;
+    const downAt = brake || slopeDown ? 0.42 : 0.24; // braking downshifts sooner
+    let step = 0;
+    // Manual keeps your gear, but drops down by itself as you slow, so it never bogs.
+    const self = car.auto || car.launchRun;
+    if (i > 1 && ((self && kick) || lower < (car.auto ? downAt : 0.24))) step = -1;
+    else if (self && i < 5 && ratio > upAt && !brake && !(slopeDown && car.load < 0.5 && ratio < 0.45)) step = 1;
+    if (step) {
+      car.gearIdx += step;
+      car.shiftCooldown = car.launchRun ? 0.2 : step > 0 ? 0.9 : 0.5;
+      car.shiftBlip = car.launchRun ? 0.1 : 0.3; // revs then glide to the new gear
+      if (kick) car.load = 0.8;
+    }
+  }
+
+  // Engine speed: idle 800, rises with speed and throttle, redline 6500.
+  const top = topFor(car);
+  const ratio = top > 0 ? clamp(Math.abs(car.v) / top, 0, 1) : 0;
+  let rpmTarget;
+  if (freeRev) {
+    rpmTarget = IDLE_RPM + throttle * (REDLINE - IDLE_RPM); // N and P rev to the limiter
+  } else {
+    // Creep speed (about 6 km/h) is carried at idle; revs climb only above it.
+    const rev01 = clamp((Math.abs(car.v) - 1.75) / (top - 1.75), 0, 1);
+    rpmTarget = IDLE_RPM + rev01 * (REDLINE - IDLE_RPM);
+    if (throttle > 0 && ratio < 1) rpmTarget = Math.max(rpmTarget, IDLE_RPM + (1 - ratio) * (car.gearIdx === 1 ? 2200 : 700));
+  }
+  if (hold) rpmTarget = LAUNCH_RPM + Math.sin(car.t * 30) * 50;
+  rpmTarget = clamp(rpmTarget, IDLE_RPM, REDLINE + 80);
+  // Soft limiter bounce when the revs sit on the redline.
+  if (throttle > 0 && !hold && rpmTarget > REDLINE - 120) {
+    rpmTarget = REDLINE - 320 + 600 * (0.5 + 0.5 * Math.sin(car.t * 28));
+  }
+  // Revs climb fast (idle to redline in about 0.7 s) and fall slowly (about 1.2 s)
+  // when revving free. In gear they follow the wheels, so they drop faster on a shift.
+  const rising = rpmTarget > car.rpm;
+  const kRpm = rising ? 5.2 : freeRev ? 2.5 : 6.5;
+  if (freeRev) {
+    // Flywheel inertia: revs gather speed, then coast down and settle at idle.
+    let want;
+    if (throttle > 0) want = 11000 * throttle * (0.55 + 0.45 * torqueCurve(car.rpm));
+    else if (car.rpm > IDLE_RPM + 300) want = -(2800 + 3800 * clamp01((car.rpm - IDLE_RPM) / (REDLINE - IDLE_RPM)));
+    else want = (IDLE_RPM - car.rpm) * 7;
+    car.revRate += (want - car.revRate) * (1 - Math.exp(-dt * 14));
+    car.rpm = Math.max(IDLE_RPM - 90, car.rpm + car.revRate * dt);
+    // Rev limiter: a quick fuel cut, so the needle bounces.
+    if (throttle > 0 && car.rpm > REDLINE - 40) { car.rpm = REDLINE - 320; car.revRate = 0; }
+  } else {
+    car.revRate = 0;
+    car.rpm += (rpmTarget - car.rpm) * (1 - Math.exp(-dt * kRpm));
+  }
+  car.throttle = throttle;
+
+  // Drive force. Launch control adds a short, strong boost from a stop.
+  let a = 0;
+  if (throttle > 0 && top > 0 && ratio < 0.999 && !hold) {
+    const base = fwd ? 6.2 : 4.2;
+    const boost = car.launchRun ? 1.6 : 1;
+    a = (fwd ? 1 : -1) * throttle * base * boost * torqueCurve(car.rpm) * (1 - 0.5 * ratio * ratio * ratio);
+    if (fwd) {
+      // Taller gears multiply torque less, and lug when the revs are too low.
+      a *= [1, 0.74, 0.56, 0.46, 0.4][car.gearIdx - 1];
+      if (car.gearIdx > 2) a *= car.launchRun ? 1 : 0.15 + 0.85 * clamp01((car.rpm - 1400) / 3000);
+    }
+  }
+  if (car.shiftBlip > 0 && !car.launchRun) a *= 0.45; // brief torque dip while shifting
+  car.v += a * dt;
+  const grade = car.grade || 0; // rise per metre ahead
+  car.v -= 9.81 * grade / Math.hypot(1, grade) * dt; // gravity, also in N; brakes below hold it
+
+  // Creep: in D or R the car rolls gently (about 6 km/h) with no pedals pressed.
+  const dir = fwd ? 1 : rev ? -1 : 0;
+  const creeping = dir !== 0 && !brake && !input.hand;
+  if (creeping && car.v * dir < 1.7) car.v += dir * 1.2 * dt;
+
+  // Brakes, handbrake, rolling friction and air drag.
+  let dec;
+  if (input.hand) dec = 13;
+  else if (park) dec = 20;
+  else if (brake) dec = 1.5 + 8 * car.brakeAmt;
+  else if (creeping && car.v * dir <= 1.75) dec = 0;
+  else dec = 0.35 + 0.0006 * car.v * car.v;
+  // Engine braking: lifting off slows the car, more in low gears and at high revs.
+  // It fades out near creep speed, so parking feels the same.
+  if (dir !== 0 && !brake && !input.hand && car.v * dir > 1.75) {
+    const pull = rev ? 2.4 : [3.0, 2.2, 1.6, 1.2, 0.9][car.gearIdx - 1];
+    const revs = clamp01((car.rpm - IDLE_RPM) / (REDLINE - IDLE_RPM));
+    const fade = clamp01((car.v * dir - 1.75) / 2.5);
+    // Downhill, engine braking builds with revs, so gravity can still gain speed first.
+    const downhill = (car.grade || 0) * dir < -0.04;
+    const drag = downhill ? Math.max(0, revs - 0.3) : 0.35 + 0.65 * revs;
+    dec += pull * drag * fade * (1 - clamp01(car.gas));
+  }
+  car.v = moveToward(car.v, 0, dec * dt);
+
+  // Engine braking keeps the car at or below the gear's rev limit.
+  if (top > 0 && Math.abs(car.v) > top) car.v = moveToward(car.v, Math.sign(car.v) * top, 9 * dt);
+
+  // Grip changes over a fraction of a second, like weight moving on the springs.
+  const gripTarget = brake ? GRIP_BRAKING : throttle > 0 ? GRIP_ON_GAS : TYRE_GRIP;
+  car.grip = moveToward(car.grip, gripTarget, 6 * dt);
+
+  // Bicycle model with understeer, capped by tyre grip. No motion, no turning.
+  if (Math.abs(car.v) > 1e-4) {
+    // Positive steer = right turn. In this heading convention (forward = sin h, cos h)
+    // a right turn decreases h.
+    const fast = Math.max(0, Math.abs(car.v) - PARK_SPEED);
+    const reach = CAR.wheelbase * (1 + (fast / UNDERSTEER_SPEED) ** 2);
+    const wanted = (car.v / reach) * Math.tan(car.steer);
+    const most = car.grip / Math.abs(car.v); // fastest turn the tyres can hold
+    car.h -= clamp(wanted, -most, most) * dt;
+
+    // Front slide: asking for clearly more than the grip available.
+    const excess = fast > 0 ? clamp((Math.abs(wanted) / most - 1.08) / 0.8, 0, 1) : 0;
+    car.slip = moveToward(car.slip, excess, 6 * dt);
+    car.v = moveToward(car.v, 0, 2.2 * car.slip * dt); // sliding tyres scrub speed
+    car.x += Math.sin(car.h) * car.v * dt;
+    car.z += Math.cos(car.h) * car.v * dt;
+  } else {
+    car.slip = 0;
+  }
+  car.speedKmh = Math.abs(car.v) * 3.6;
+}
+
+// ---------- Collisions ----------
+// SAT: oriented car box against an axis-aligned rect {x,z,w,d} (top-left corner). Returns push-out vector or null.
+export function satCarRect(cx, cz, h, r) {
+  const fx = Math.sin(h), fz = Math.cos(h), sx = -Math.cos(h), sz = Math.sin(h);
+  const bx = r.x + r.w / 2, bz = r.z + r.d / 2;
+  const dx = cx - bx, dz = cz - bz;
+  const axes = [[fx, fz], [sx, sz], [1, 0], [0, 1]];
+  let best = Infinity, px = 0, pz = 0;
+  for (let i = 0; i < 4; i++) {
+    const ax = axes[i][0], az = axes[i][1];
+    const carR = CAR.hl * Math.abs(fx * ax + fz * az) + CAR.hw * Math.abs(sx * ax + sz * az);
+    const rectR = (r.w / 2) * Math.abs(ax) + (r.d / 2) * Math.abs(az);
+    const dist = dx * ax + dz * az;
+    const overlap = carR + rectR - Math.abs(dist);
+    if (overlap <= 0) return null;
+    if (overlap < best) {
+      best = overlap;
+      const s = dist >= 0 ? 1 : -1;
+      px = ax * s * overlap;
+      pz = az * s * overlap;
+    }
+  }
+  return { x: px, z: pz, depth: best };
+}
+
+export function resolveCollisions(car, world) {
+  let hit = null;
+  const r = world.kind === "roam" ? railHit(car) : null;
+  if (r) {
+    car.x += r.x;
+    car.z += r.z;
+    hit = { depth: r.depth, x: r.x, z: r.z, o: { kind: "barrier" } };
+  }
+  for (let iter = 0; iter < 4; iter++) {
+    let found = false;
+    for (const o of world.obstacles) {
+      if (o.y1 !== undefined && ((car.y || 0) < o.y0 || (car.y || 0) > o.y1)) continue;
+      if (Math.abs(car.x - (o.x + o.w / 2)) > o.w / 2 + 3) continue;
+      if (Math.abs(car.z - (o.z + o.d / 2)) > o.d / 2 + 3) continue;
+      const mtv = satCarRect(car.x, car.z, car.h, o);
+      if (mtv) {
+        car.x += mtv.x;
+        car.z += mtv.z;
+        found = true;
+        if (!hit) hit = { depth: mtv.depth, x: mtv.x, z: mtv.z, o };
+      }
+    }
+    if (!found) break;
+  }
+  if (hit) {
+    // Only the speed into the surface is lost, so a graze slides and a head-on hit stops.
+    const len = Math.hypot(hit.x, hit.z) || 1;
+    const into = Math.abs((Math.sin(car.h) * hit.x + Math.cos(car.h) * hit.z) / len);
+    const impact = Math.abs(car.v) * into;
+    car.v *= into > 0.7 ? 0 : 1 - into * 0.03;
+    return { impact, x: hit.x, z: hit.z, o: hit.o, depth: hit.depth };
+  }
+  return null;
+}
+
+export function penetration(car, world) {
+  let m = 0;
+  for (const o of world.obstacles) {
+    const r = satCarRect(car.x, car.z, car.h, o);
+    if (r) m = Math.max(m, r.depth);
+  }
+  return m;
+}
+
+export function carInsideBay(car, b) {
+  const fx = Math.sin(car.h), fz = Math.cos(car.h), sx = -Math.cos(car.h), sz = Math.sin(car.h);
+  for (const a of [-1, 1]) {
+    for (const c of [-1, 1]) {
+      const x = car.x + fx * CAR.hl * a + sx * CAR.hw * c;
+      const z = car.z + fz * CAR.hl * a + sz * CAR.hw * c;
+      if (x < b.x || x > b.x + b.w || z < b.z || z > b.z + b.d) return false;
+    }
+  }
+  return true;
+}
+
+// ---------- World builders ----------
+export const CAR_COLORS = ["#ff5f7e", "#ffb84d", "#7dffb2", "#b388ff", "#ff8a4c", "#4fc3ff", "#e6e9f5"];
+
+function makeWorld(w, d) {
+  return {
+    w, d,
+    start: { x: w / 2, z: d / 2, h: Math.PI },
+    target: null,
+    obstacles: [],
+    roads: [],
+    lots: [],
+    bays: [],
+  };
+}
+
+function building(wd, x, z, w, d, height = 10) {
+  const o = { x, z, w, d, kind: "building", height };
+  wd.obstacles.push(o);
+  return o;
+}
+
+function barrier(wd, x, z, w, d, height = 1.1) {
+  const o = { x, z, w, d, kind: "barrier", height };
+  wd.obstacles.push(o);
+  return o;
+}
+
+// Parked car. horiz: true = car points along X.
+function parked(wd, cx, cz, horiz, dir, color) {
+  const w = horiz ? 4.3 : 1.9;
+  const d = horiz ? 1.9 : 4.3;
+  const o = {
+    x: cx - w / 2, z: cz - d / 2, w, d, kind: "car", color, height: 1.45,
+    rotY: horiz ? (dir < 0 ? -Math.PI / 2 : Math.PI / 2) : (dir < 0 ? Math.PI : 0),
+  };
+  wd.obstacles.push(o);
+  return o;
+}
+
+function addBounds(wd) {
+  const T = 30;
+  wd.obstacles.push(
+    { x: -T, z: -T, w: wd.w + 2 * T, d: T, kind: "bound" },
+    { x: -T, z: wd.d, w: wd.w + 2 * T, d: T, kind: "bound" },
+    { x: -T, z: 0, w: T, d: wd.d, kind: "bound" },
+    { x: wd.w, z: 0, w: T, d: wd.d, kind: "bound" },
+  );
+}
+
+// Winding hill road: centre line z = windZ(x), half width hw, guardrails on both edges.
+export const WIND = { x0: 195, x1: 360, z: 260, amp: 15, wave: 82.5, hw: 4.5 };
+export const windZ = (x) => WIND.z + WIND.amp * (1 - Math.cos((x - WIND.x0) * 2 * Math.PI / WIND.wave));
+
+// Push the car off a guardrail, square to the road's direction.
+function railHit(car) {
+  if (car.x < WIND.x0 + 6 || car.x > WIND.x1) return null;
+  const s = (windZ(car.x + 0.5) - windZ(car.x - 0.5));
+  const len = Math.hypot(1, s), nx = -s / len, nz = 1 / len;
+  const d = (car.z - windZ(car.x)) / len;
+  const ext = CAR.hl * Math.abs(Math.sin(car.h) * nx + Math.cos(car.h) * nz)
+    + CAR.hw * Math.abs(-Math.cos(car.h) * nx + Math.sin(car.h) * nz);
+  const depth = Math.abs(d) + ext - WIND.hw;
+  if (depth <= 0 || Math.abs(d) > WIND.hw + 0.5) return null;
+  const sign = d > 0 ? -1 : 1;
+  return { x: nx * sign * depth, z: nz * sign * depth, depth };
+}
+
+// ---------- Free roam ----------
+export function makeRoamWorld() {
+  const wd = makeWorld(380, 310);
+  wd.kind = "roam";
+  const HR = 5;
+  const hCenters = [20, 100, 180];
+  const vCenters = [30, 110, 190, 270, 350];
+  for (const c of hCenters) wd.roads.push({ x: 0, z: c - HR, w: 380, d: HR * 2, dir: "h" });
+  for (const c of vCenters) wd.roads.push({ x: c - HR, z: 0, w: HR * 2, d: c < 200 ? 265 : 200, dir: "v" });
+  wd.roads.push({ x: 0, z: 255, w: 195, d: 10, dir: "h" }); // residential street
+  // Houses, a second parking lot, and the viewpoint at the top of the hill
+  const tints = [0x6b7299, 0x8a6a7d, 0x5f8088];
+  [44, 62, 80, 98, 124, 142, 160, 178].forEach((x, i) => {
+    for (const z of [225, 281]) {
+      if (z > 260) continue;
+      wd.obstacles.push({ x: x - 6, z, w: 10, d: 9, height: 3.6, kind: "house", color: tints[i % 3] });
+    }
+  });
+  wd.lots.push({ x: 40, z: 268, w: 62, d: 30 });
+  for (let i = 0; i < 13; i++) {
+    const bay = { x: 43 + i * 4.4, z: 278, w: 4, d: 6, open: "north" };
+    wd.bays.push(bay);
+    if (i % 3 === 0) parked(wd, bay.x + 2, bay.z + 3, false, 1, CAR_COLORS[i % CAR_COLORS.length]);
+  }
+  wd.obstacles.push(...garageWalls());
+  for (let i = 0; i < 5; i++) if (i % 2 === 0) Object.assign(parked(wd, 144 + i * 4.4, 293, false, 1, CAR_COLORS[i]), { y0: -1, y1: 2 });
+  wd.lots.push({ x: 359, z: 244, w: 20, d: 32 });
+  for (const [x, z, w, d] of [[359, 243.4, 20, 0.6], [359, 276, 20, 0.6], [378.4, 244, 0.6, 32]]) {
+    wd.obstacles.push({ x, z, w, d, height: 0.9, kind: "rail" });
+  }
+
+  const cols = [[35, 105], [115, 185], [195, 265], [275, 345]];
+  const rows = [[25, 95], [105, 175]];
+  const heights = [9, 14, 18, 22, 11, 16, 20, 12, 15, 19];
+  let hi = 0;
+  cols.forEach(([x0, x1], ci) => {
+    rows.forEach(([z0, z1], ri) => {
+      if (ci === 1 && ri === 1) return; // this block is the parking lot
+      const bw = (x1 - x0 - 9) / 2; // two towers with a gap
+      const bd = z1 - z0 - 8;
+      building(wd, x0 + 3, z0 + 4, bw, bd, heights[hi++ % heights.length]);
+      building(wd, x1 - 3 - bw, z0 + 4, bw, bd, heights[hi++ % heights.length]);
+    });
+  });
+
+  // Parking lot in the middle-right block.
+  wd.lots.push({ x: 118, z: 108, w: 64, d: 64 });
+  const rowsLot = [
+
+    { z: 112, open: "south", skip: (i) => i % 4 === 2 },
+    { z: 154, open: "north", skip: (i) => i % 5 === 3 },
+  ];
+  rowsLot.forEach((row, ri) => {
+    for (let i = 0; i < 13; i++) {
+      const bay = { x: 121 + i * 4.4, z: row.z, w: 4.0, d: 6.0, open: row.open };
+      wd.bays.push(bay);
+      if (!row.skip(i)) {
+        parked(wd, bay.x + bay.w / 2, bay.z + bay.d / 2, false, i % 2 ? 1 : -1, CAR_COLORS[(ri * 4 + i) % CAR_COLORS.length]);
+      }
+    }
+  });
+
+  addBounds(wd);
+  wd.start = { x: 52, z: 97.4, h: Math.PI / 2 };
+  return wd;
+}
+
+// ---------- Parking challenges ----------
+function bayRow(wd, centers, cz, w, d, open, skip, colors, horiz) {
+  centers.forEach((c, i) => {
+    const bay = horiz
+      ? { x: c - d / 2, z: cz - w / 2, w: d, d: w, open }
+      : { x: c - w / 2, z: cz - d / 2, w, d, open };
+    wd.bays.push(bay);
+    if (skip != null && i === skip) return;
+    parked(wd, c, cz, !!horiz, i % 2 ? 1 : -1, colors[i % colors.length]);
+  });
+}
+
+export function buildLevel1() {
+  const wd = makeWorld(70, 46);
+  wd.kind = "challenge";
+  wd.start = { x: 35, z: 36.5, h: Math.PI };
+  wd.lots.push({ x: 18, z: 8.2, w: 34, d: 34 });
+  wd.target = { x: 33, z: 9.5, w: 4.0, d: 5.8, open: "south" };
+  const cols = ["#ff5f7e", "#ffb84d", "#4fc3ff", "#b388ff", "#7dffb2", "#ff8a4c"];
+  const centers = [];
+  for (let i = 0; i < 7; i++) centers.push(35 + (i - 3) * 4.4);
+  bayRow(wd, centers, 12.4, 4.0, 5.8, "south", 3, cols, false);
+  barrier(wd, 20, 7.8, 30, 0.8, 1.1);
+  building(wd, 2, 4, 14.5, 38, 12);
+  building(wd, 53.5, 4, 14.5, 38, 13);
+  building(wd, 21, 1.0, 28, 6.2, 9);
+  addBounds(wd);
+  return wd;
+}
+
+export const CHALLENGES = [
+  { name: "First Bay", tag: "Forward parking", par: 12, build: buildLevel1, ready: true },
+  { name: "Back It In", tag: "Reverse parking", par: 15, build: null, ready: false },
+  { name: "Tight Turn", tag: "Forward side bay", par: 20, build: null, ready: false },
+  { name: "Parallel Park", tag: "Parallel parking", par: 35, build: null, ready: false },
+  { name: "Full Lot", tag: "Reverse side bay", par: 30, build: null, ready: false },
+];

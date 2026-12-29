@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>NEON DRIFT — 3D Car Parking Simulator</title>
+  <meta name="description" content="NEON DRIFT is a 3D car parking simulator. Drive freely or beat five parking challenges in your browser." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&family=Space+Grotesk:wght@400;500;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+
+  <header class="topbar">
+    <a class="logo" href="#" aria-label="Neon Drift">
+      <span class="logo-mark" aria-hidden="true"></span>
+      NEON<span>DRIFT</span>
+    </a>
+    <p class="hint"><b>W A S D</b> drive · <b>P R N D</b> gear · <b>E Q</b> shift · <b>C</b> camera · <b>L</b> launch · <b>Esc</b> pause</p>
+  </header>
+
+  <main class="stage">
+    <div class="game-wrap" id="game-wrap">
+      <canvas id="game" aria-label="Neon Drift 3D parking game"></canvas>
+
+      <canvas id="gauges" width="512" height="224" aria-hidden="true"></canvas>
+
+      <div class="hud" aria-hidden="true">
+        <div class="hud-item hud-ch hidden"><span>Time</span><strong id="time">0.0</strong></div>
+        <div class="hud-item hud-ch hidden"><span>Hits</span><strong id="hits">0</strong></div>
+      </div>
+
+      <div class="launch-hud hidden" id="launch-hud" aria-live="polite">
+        <span id="launch-msg">LAUNCH ARMED</span>
+        <strong id="launch-time">0.00 s</strong>
+      </div>
+
+      <canvas id="minimap" class="hidden" width="200" height="200" aria-label="Minimap"></canvas>
+
+      <div class="side-btns">
+        <button class="icon-btn hidden" id="pause-btn" type="button" aria-label="Pause">II</button>
+        <button class="icon-btn" id="cam-btn" type="button" aria-label="Change camera" title="Camera (C)">CAM</button>
+        <button class="icon-btn hidden" id="lc-btn" type="button" aria-label="Launch control" title="Launch control (L)">LC</button>
+        <button class="icon-btn" id="trans-btn" type="button" aria-label="Transmission mode" title="Auto / Manual">A</button>
+        <button class="icon-btn" id="mute-btn" type="button" aria-label="Mute sound" title="Sound">♪</button>
+        <button class="icon-btn" id="sig-l" type="button" aria-label="Left turn signal" title="Left signal (Z)">◀</button>
+        <button class="icon-btn" id="sig-r" type="button" aria-label="Right turn signal" title="Right signal (X)">▶</button>
+        <button class="icon-btn" id="full-btn" type="button" aria-label="Fullscreen" title="Fullscreen (F)">⛶</button>
+        <button class="icon-btn" id="gfx-btn" type="button" aria-label="Graphics quality">HI</button>
+      </div>
+
+      <div class="touch-controls hidden" id="touch-controls">
+        <div class="gear-col" id="gear-col">
+          <button class="tbtn tbtn-gear" data-gear="P" type="button" aria-label="Park">P</button>
+          <button class="tbtn tbtn-gear" data-gear="R" type="button" aria-label="Reverse">R</button>
+          <button class="tbtn tbtn-gear" data-gear="N" type="button" aria-label="Neutral">N</button>
+          <button class="tbtn tbtn-gear" data-gear="D" type="button" aria-label="Drive">D</button>
+        </div>
+        <div class="tc-group tc-steer">
+          <button class="tbtn tbtn-wide" data-key="left" type="button" aria-label="Steer left">◀</button>
+          <button class="tbtn tbtn-wide" data-key="right" type="button" aria-label="Steer right">▶</button>
+        </div>
+        <div class="tc-group tc-pedals">
+          <div class="tc-row">
+            <button class="tbtn tbtn-small" data-shift="down" type="button" aria-label="Shift down">Q</button>
+            <button class="tbtn tbtn-small" data-shift="up" type="button" aria-label="Shift up">E</button>
+            <button class="tbtn tbtn-small" data-key="hand" type="button" aria-label="Handbrake">HB</button>
+          </div>
+          <div class="tc-row">
+            <button class="tbtn tbtn-small" data-key="down" type="button" aria-label="Brake">BRK</button>
+            <button class="tbtn tbtn-gas" data-key="up" type="button" aria-label="Accelerate">GAS</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="overlay" id="overlay">
+        <div class="panel" id="panel"></div>
+      </div>
+    </div>
+  </main>
+
+  <script type="module" src="game.js"></script>
+</body>
+</html>
