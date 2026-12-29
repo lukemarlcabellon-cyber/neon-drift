@@ -1641,7 +1641,7 @@ function updateCamera(dt) {
   const vx = Math.sin(clockT * 131) * vib, vy = Math.sin(clockT * 157) * vib * 0.7, vz = Math.cos(clockT * 113) * vib;
 
   if (camMode === "fp") {
-    camera.fov = (camera.aspect < 1 ? 82 : 70) + view.fov;
+    camera.fov = (camera.aspect < 1 ? 82 : 70) + view.fov + Math.min(8, Math.abs(car.v) * 0.2);
     camera.up.set(0, 1, 0);
     if (look.id === null) { // ease back to the road after a drag
       look.yaw *= Math.exp(-5 * dt);
@@ -1679,7 +1679,7 @@ function updateCamera(dt) {
   }
   orbit.yaw = Math.atan2(Math.sin(orbit.yaw), Math.cos(orbit.yaw));
 
-  camera.fov = 62;
+  camera.fov = 62 + Math.min(14, Math.abs(car.v) * 0.34); // wider when fast, to feel the speed
   camera.up.set(0, 1, 0);
   const gy = carGround().y;
   _target.set(wp.x, gy + 1.3, wp.z);
@@ -1823,12 +1823,14 @@ let clockT = 0;
 
 function frame(now) {
   if (isTouch && !highGfx) autoScale.tick(now);
-  const dt = Math.min((now - last) / 1000, 0.05);
+  const elapsed = Math.min((now - last) / 1000, 0.25);
+  const dt = Math.min(elapsed, 0.05);
   last = now;
   clockT += dt;
 
-  if (state === "playing") {
-    update(dt);
+  // Slow frames take several physics steps, so the car never runs in slow motion.
+  for (let left = elapsed; left > 1e-4 && state === "playing"; left -= 0.05) {
+    update(Math.min(left, 0.05));
   }
   if (state === "playing" || state === "paused" || state === "complete") {
     if (state === "playing") updateCamera(dt);
@@ -1940,7 +1942,7 @@ document.querySelectorAll(".pedal").forEach((btn) => {
   let id = null;
   const press = (e) => {
     const r = btn.getBoundingClientRect();
-    input[amt] = Math.max(0.1, Math.min(1, (r.bottom - e.clientY) / (r.height * 0.85)));
+    input[amt] = Math.max(0.1, Math.min(1, (r.bottom - e.clientY) / (r.height * 0.7)));
     input[key] = true;
     btn.style.setProperty("--fill", `${Math.round(input[amt] * 100)}%`);
   };
