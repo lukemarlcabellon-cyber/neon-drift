@@ -63,7 +63,7 @@ export function makeAutoScale(apply) {
       const ms = (now - since) / frames;
       frames = 0; since = now;
       if (ms > 200) return; // the tab was in the background
-      const next = ms > 28 ? Math.max(0.6, scale - 0.15) : ms < 18 ? Math.min(1, scale + 0.1) : scale;
+      const next = ms > 24 ? Math.max(0.5, scale - 0.15) : ms < 17 ? Math.min(1, scale + 0.08) : scale;
       if (next !== scale) { scale = next; apply(); }
     },
   };

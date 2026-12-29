@@ -1,6 +1,6 @@
 // Free Roam terrain. Height depends only on map x (east-west), so north-south roads stay level.
 import * as THREE from "./vendor/three.module.min.js";
-const STEP = 2, HALF = 190; // HALF = roam world width / 2
+const STEP = 2, HALF = 270; // HALF = roam world width / 2 (540 m)
 // [map x, grade]: 9% climb, 16% steep hill, then 6%. Flat elsewhere (town, parking lot, cross streets).
 const P = [[197, 0], [205, .09], [255, .09], [263, 0], [277, 0], [283, .16], [337, .16], [343, 0], [356, 0], [362, .06], [374, .06], [380, 0]];
 const gradeAt = (x) => {
@@ -9,7 +9,7 @@ const gradeAt = (x) => {
   return 0;
 };
 const H = [0];
-for (let x = 0; x < 380; x += STEP) H.push(H[H.length - 1] + (gradeAt(x + .5) + gradeAt(x + 1.5)));
+for (let x = 0; x < 540; x += STEP) H.push(H[H.length - 1] + (gradeAt(x + .5) + gradeAt(x + 1.5)));
 let on = false;
 export const enableHills = (v) => { on = v; };
 // wx is the 3D scene x. Linear between samples, matching the sliced meshes exactly.
@@ -75,14 +75,30 @@ export function applyHills(root) {
         if (box.max.y < .6) flat.push(m.clone());
         else { m.elements[13] += lift(); o.setMatrixAt(i, m); }
       }
-      if (flat.length) { // every instance of a flat set lies on the ground
+      if (flat.length) { // keep flat instances batched; only drape instances over hills
+        const keepFlat = [];
         for (const mat of flat) {
-          const mesh = new THREE.Mesh(drape(o.geometry, mat), o.material);
-          mesh.receiveShadow = o.receiveShadow;
-          mesh.userData = { ...o.userData };
-          root.add(mesh);
+          box.copy(o.geometry.boundingBox).applyMatrix4(mat);
+          let flatSpan = true;
+          for (let x = Math.floor(box.min.x / STEP) * STEP; x <= box.max.x + STEP; x += STEP) {
+            if (heightAt(x) !== 0) { flatSpan = false; break; }
+          }
+          if (flatSpan) keepFlat.push(mat);
+          else {
+            const mesh = new THREE.Mesh(drape(o.geometry, mat), o.material);
+            mesh.receiveShadow = o.receiveShadow;
+            mesh.userData = { ...o.userData };
+            root.add(mesh);
+          }
         }
-        root.remove(o);
+        if (keepFlat.length === flat.length) { /* all flat: leave original InstancedMesh intact */ }
+        else {
+          keepFlat.forEach((mat, idx) => o.setMatrixAt(idx, mat));
+          o.count = keepFlat.length;
+          o.instanceMatrix.needsUpdate = true;
+          o.boundingSphere = null;
+          if (!keepFlat.length) root.remove(o);
+        }
       } else {
         o.instanceMatrix.needsUpdate = true;
         o.boundingSphere = null;
@@ -91,10 +107,20 @@ export function applyHills(root) {
     }
     box.setFromObject(o);
     if (o.isMesh && box.max.y < .6) {
-      o.geometry = drape(o.geometry, o.matrixWorld);
-      o.position.set(0, 0, 0);
-      o.rotation.set(0, 0, 0);
-      o.scale.set(1, 1, 1);
+      // Skip slicing meshes sitting on a flat level (either ground y=0 or the east plateau y=15.9).
+      const h0 = heightAt(box.min.x);
+      let flatSpan = true;
+      for (let x = Math.floor(box.min.x / STEP) * STEP; x <= box.max.x + STEP; x += STEP) {
+        if (Math.abs(heightAt(x) - h0) > 1e-4) { flatSpan = false; break; }
+      }
+      if (!flatSpan) {
+        o.geometry = drape(o.geometry, o.matrixWorld);
+        o.position.set(0, 0, 0);
+        o.rotation.set(0, 0, 0);
+        o.scale.set(1, 1, 1);
+      } else if (h0 !== 0) {
+        o.position.y += h0;
+      }
     } else if (o.isLineSegments && box.max.y < .6) o.visible = false; // ground grid
     else o.position.y += box.isEmpty() ? heightAt(o.position.x) : lift();
   }

@@ -1227,13 +1227,13 @@ export function addWorldDetails(g, wd, ox, oz, gfx, M) {
     }
 
     // City blocks between roads
-    const cols = [[35, 105], [115, 185], [195, 265], [275, 345]];
-    const rows = [[25, 95], [105, 175]];
+    const cols = wd.blockCols || [[35, 105], [115, 185], [195, 265], [275, 345]];
+    const rows = wd.blockRows || [[25, 95], [105, 175]];
     const rng = mulberry32(5150);
 
     cols.forEach(([x0, x1], ci) => {
       rows.forEach(([z0, z1], ri) => {
-        const isLotBlock = ci === 1 && ri === 1;
+        const isLotBlock = (ci === 1 && ri === 1) || (ci === 4 && ri === 1);
         const bw = x1 - x0;
         const bd = z1 - z0;
         const bcx = (x0 + x1) / 2 + ox;
@@ -1443,7 +1443,7 @@ export function addWorldDetails(g, wd, ox, oz, gfx, M) {
     const n = treeList.length;
     const ringGeo = new THREE.CylinderGeometry(0.55, 0.6, 0.16, 10);
     const trunkGeo = new THREE.CylinderGeometry(0.11, 0.18, 2.1, 8);
-    const crownGeo = new THREE.IcosahedronGeometry(1.18, 2);
+    const crownGeo = new THREE.IcosahedronGeometry(1.18, 1);
 
     const rings = new THREE.InstancedMesh(ringGeo, mats.curb, n);
     const trunks = new THREE.InstancedMesh(trunkGeo, mats.trunk, n);

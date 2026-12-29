@@ -463,14 +463,18 @@ function railHit(car) {
 
 // ---------- Free roam ----------
 export function makeRoamWorld() {
-  const wd = makeWorld(380, 310);
+  const wd = makeWorld(540, 390);
   wd.kind = "roam";
   const HR = 5;
   const hCenters = [20, 100, 180];
-  const vCenters = [30, 110, 190, 270, 350];
-  for (const c of hCenters) wd.roads.push({ x: 0, z: c - HR, w: 380, d: HR * 2, dir: "h" });
-  for (const c of vCenters) wd.roads.push({ x: c - HR, z: 0, w: HR * 2, d: c < 200 ? 265 : 200, dir: "v" });
+  const vCenters = [30, 110, 190, 270, 350, 430, 510];
+  for (const c of hCenters) wd.roads.push({ x: 0, z: c - HR, w: 540, d: HR * 2, dir: "h" });
+  for (const c of vCenters) {
+    const len = c < 200 || c === 510 ? 375 : c === 430 ? 375 : 200;
+    wd.roads.push({ x: c - HR, z: 0, w: HR * 2, d: len, dir: "v" });
+  }
   wd.roads.push({ x: 0, z: 255, w: 195, d: 10, dir: "h" }); // residential street
+  wd.roads.push({ x: 0, z: 365, w: 540, d: 10, dir: "h" }); // south boulevard loop
   // Houses, a second parking lot, and the viewpoint at the top of the hill
   const tints = [0x6b7299, 0x8a6a7d, 0x5f8088];
   [44, 62, 80, 98, 124, 142, 160, 178].forEach((x, i) => {
@@ -492,19 +496,41 @@ export function makeRoamWorld() {
     wd.obstacles.push({ x, z, w, d, height: 0.9, kind: "rail" });
   }
 
-  const cols = [[35, 105], [115, 185], [195, 265], [275, 345]];
+  const cols = [[35, 105], [115, 185], [195, 265], [275, 345], [355, 425], [435, 505]];
   const rows = [[25, 95], [105, 175]];
+  wd.blockCols = cols;
+  wd.blockRows = rows;
   const heights = [9, 14, 18, 22, 11, 16, 20, 12, 15, 19];
   let hi = 0;
   cols.forEach(([x0, x1], ci) => {
     rows.forEach(([z0, z1], ri) => {
-      if (ci === 1 && ri === 1) return; // this block is the parking lot
+      if (ci === 1 && ri === 1) return; // central parking lot
+      if (ci === 4 && ri === 1) return; // east drift plaza (open tarmac)
       const bw = (x1 - x0 - 9) / 2; // two towers with a gap
       const bd = z1 - z0 - 8;
       building(wd, x0 + 3, z0 + 4, bw, bd, heights[hi++ % heights.length]);
       building(wd, x1 - 3 - bw, z0 + 4, bw, bd, heights[hi++ % heights.length]);
     });
   });
+
+  // East Drift Plaza (wide open lot for sliding & donuts)
+  wd.lots.push({ x: 358, z: 108, w: 64, d: 64 });
+  for (let i = 0; i < 6; i++) {
+    const bx = 362 + i * 9.5;
+    wd.bays.push({ x: bx, z: 112, w: 4.0, d: 6.0, open: "south" });
+  }
+  // South Boulevard industrial warehouses (lightweight single-box landmarks)
+  for (const [wx, wz, ww, wdLen, wh] of [
+    [40, 322, 48, 24, 8],
+    [220, 318, 56, 28, 10],
+    [320, 320, 50, 26, 9],
+    [442, 220, 56, 40, 12],
+    [442, 280, 56, 44, 10],
+  ]) {
+    building(wd, wx, wz, ww, wdLen, wh);
+  }
+  // South highway overlook lot
+  wd.lots.push({ x: 204, z: 375, w: 120, d: 12 });
 
   // Parking lot in the middle-right block.
   wd.lots.push({ x: 118, z: 108, w: 64, d: 64 });

@@ -588,6 +588,7 @@ function applyGraphics() {
   renderer.shadowMap.enabled = highGfx;
   sun.castShadow = highGfx;
   scene.environment = highGfx ? gfx.skyTex : null;
+  scene.fog.density = highGfx ? 0.0042 : 0.0062;
 
   gfx.mats.road.roughnessMap = highGfx ? gfx.asphalt.roughnessMap : null;
   gfx.mats.road.roughness = highGfx ? 0.82 : 0.94;
@@ -819,7 +820,7 @@ function updateMap(dt) {
   const roam = mode === "roam" && state === "playing";
   mapEl.classList.toggle("hidden", !roam);
   if (roam) drawMinimap(mapCtx, world, car);
-  if (cull) cull(player.group.position, state === "menu" ? 1e4 : highGfx ? 210 : 150);
+  if (cull) cull(player.group.position, state === "menu" ? 1e4 : highGfx ? 185 : 105);
 }
 
 function loadWorld(wd) {
