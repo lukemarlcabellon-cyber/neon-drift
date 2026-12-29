@@ -9,6 +9,7 @@ import { makeCockpit } from "./cockpit.js";
 import {
   createGfxAssets,
   buildRoundedCarMesh,
+  buildVehicleVariant,
   updatePlayerCarLights,
   tiledGroundRect,
   makeTexturedBuildingMesh,
@@ -474,6 +475,20 @@ for (const o of [...player.group.children]) {
   if (!wheelSet.has(o) && !(o.isMesh && o.geometry.type === "PlaneGeometry")) sprung.add(o);
 }
 player.group.add(sprung);
+
+// Wrap default Civic EG6 body parts so switching vehicles swaps real 3D silhouettes (Hatch, Sedan, MPV, Pickup).
+const civicBodyParts = [...sprung.children].filter((o) => o !== player.interior && !player.headLights.includes(o));
+const variantMats = {
+  vios: bodyMat(getVehicle("vios").defaultColor),
+  innova: bodyMat(getVehicle("innova").defaultColor),
+  hilux: bodyMat(getVehicle("hilux").defaultColor),
+};
+const variantGroups = {
+  vios: buildVehicleVariant("vios", variantMats.vios, gfx.mats),
+  innova: buildVehicleVariant("innova", variantMats.innova, gfx.mats),
+  hilux: buildVehicleVariant("hilux", variantMats.hilux, gfx.mats),
+};
+for (const vg of Object.values(variantGroups)) { vg.visible = false; sprung.add(vg); }
 const spring = () => ({ x: 0, v: 0 });
 const wheelRest = new Map([...wheelSet].map((w) => [w, w.position.y]));
 let droop = 0;
@@ -2026,9 +2041,15 @@ function frame(now) {
   }
   const inCar = camMode === "fp" && world && state !== "menu";
   cockpit.show(!!inCar);
-  player.roof.visible = !inCar;
-  player.interior.visible = !!inCar; // its dark ceiling showed above the roof
-  if (player.body) { player.body.visible = !inCar; player.hood.visible = !!inCar; }
+  const activeId = car.vehicleId || "civic";
+  const isCivic = activeId === "civic";
+  for (const part of civicBodyParts) {
+    if (part === player.hood) part.visible = !!inCar;
+    else if (part === player.roof || part === player.body) part.visible = isCivic && !inCar;
+    else part.visible = isCivic;
+  }
+  for (const [vid, vg] of Object.entries(variantGroups)) vg.visible = vid === activeId && !inCar;
+  player.interior.visible = !!inCar;
   if (inCar) {
     cockpit.update(car, player.wheelSpin.rotation.z, dt);
     cockpit.render(renderer, scene);
@@ -2207,10 +2228,11 @@ function applyVehicle(id) {
   const spec = getVehicle(id);
   car.vehicleId = spec.id;
   car.rpm = Math.max(spec.idleRpm, Math.min(spec.redline, car.rpm));
-  player.group.scale.set(spec.bodyScale[0], spec.bodyScale[1], spec.bodyScale[2]);
-  if (player.body && player.body.material && player.body.material.color) {
-    player.body.material.color.setHex(spec.defaultColor);
-  }
+  player.group.scale.set(1, 1, 1); // real distinct 3D bodies, no stretched scaling
+  const isCivic = spec.id === "civic";
+  const inCar = camMode === "fp" && world && state !== "menu";
+  for (const part of civicBodyParts) part.visible = isCivic && !(inCar && (part === player.body || part === player.roof));
+  for (const [vid, vg] of Object.entries(variantGroups)) vg.visible = vid === spec.id && !inCar;
   const cb = byId("car-btn");
   if (cb) { cb.textContent = spec.short; cb.title = `${spec.name} (${spec.fuel.toUpperCase()}) · Press V to switch`; }
   try { localStorage.setItem("neondrift_car", spec.id); } catch (e) { /* ignore */ }

@@ -773,6 +773,114 @@ function addBox(parent, w, h, d, x, y, z, mat, rx = 0, ry = 0, rz = 0) {
   return m;
 }
 
+// ---------- Distinct 3D Silhouettes for Vios (Sedan), Innova (MPV), Hilux (Pickup) ----------
+function extrudeSide(pts, width, bevel = 0.08) {
+  const s = new THREE.Shape();
+  s.moveTo(pts[0][0], pts[0][1]);
+  for (let i = 1; i < pts.length; i++) s.lineTo(pts[i][0], pts[i][1]);
+  s.closePath();
+  const geo = new THREE.ExtrudeGeometry(s, {
+    depth: width, bevelEnabled: true, bevelThickness: bevel, bevelSize: 0.04, bevelSegments: 2, curveSegments: 6, steps: 1,
+  });
+  geo.translate(0, 0, -width / 2);
+  geo.rotateY(-Math.PI / 2);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+export function buildVehicleVariant(id, bm, mats) {
+  const g = new THREE.Group();
+  const glass = mats.carGlass, trim = mats.carDarkTrim, chrome = mats.carChrome, grille = mats.carGrille;
+  const head = new THREE.MeshBasicMaterial({ color: 0xfff3d6 });
+  const tail = new THREE.MeshBasicMaterial({ color: 0xd92638 });
+  const amber = new THREE.MeshBasicMaterial({ color: 0xffaa33 });
+
+  if (id === "vios") {
+    // Classic 3-box compact sedan: sloped hood, curved cabin, distinct rear trunk deck
+    const body = new THREE.Mesh(extrudeSide([
+      [-2.14, 0.30], [2.12, 0.30], [2.16, 0.56], [2.04, 0.72], [1.05, 0.88],
+      [-1.08, 0.90], [-1.96, 0.88], [-2.16, 0.72],
+    ], 1.58, 0.08), bm);
+    body.userData.castShadow = true;
+    g.add(body);
+    const cabin = new THREE.Mesh(extrudeSide([
+      [-1.44, 0.89], [-1.02, 1.38], [0.18, 1.38], [0.92, 0.87],
+    ], 1.32, 0.07), glass);
+    g.add(cabin);
+    addBox(g, 1.34, 0.08, 1.24, 0, 1.40, -0.42, bm); // sedan roof panel
+    addBox(g, 1.42, 0.04, 0.14, 0, 0.91, -1.96, bm); // trunk lip spoiler
+    addBox(g, 1.12, 0.14, 0.06, 0, 0.56, 2.16, grille);
+    addBox(g, 1.20, 0.04, 0.07, 0, 0.65, 2.16, chrome); // Vios chrome V-bar
+    for (const s of [1, -1]) {
+      addBox(g, 0.38, 0.10, 0.06, s * 0.62, 0.68, 2.12, head);
+      addBox(g, 0.42, 0.11, 0.06, s * 0.60, 0.76, -2.14, tail);
+      addBox(g, 0.10, 0.08, 0.06, s * 0.78, 0.76, -2.13, amber);
+      addBox(g, 0.05, 0.07, 2.0, s * 0.85, 0.25, 0, trim);
+    }
+    return g;
+  }
+
+  if (id === "innova") {
+    // Tall boxy 7-seater MPV: high upright front, long flat roof to vertical tailgate
+    const body = new THREE.Mesh(extrudeSide([
+      [-2.24, 0.36], [2.22, 0.36], [2.26, 0.74], [2.04, 0.92], [1.12, 1.06],
+      [-2.14, 1.08], [-2.28, 0.86],
+    ], 1.68, 0.08), bm);
+    body.userData.castShadow = true;
+    g.add(body);
+    const cabin = new THREE.Mesh(extrudeSide([
+      [-2.14, 1.04], [-2.00, 1.72], [0.42, 1.72], [1.10, 1.04],
+    ], 1.46, 0.06), glass);
+    g.add(cabin);
+    addBox(g, 1.50, 0.09, 2.48, 0, 1.74, -0.79, bm); // long flat MPV roof
+    for (const s of [1, -1]) {
+      addBox(g, 0.05, 0.06, 2.10, s * 0.58, 1.81, -0.82, trim); // roof rails
+      addBox(g, 0.40, 0.14, 0.07, s * 0.64, 0.86, 2.24, head);
+      addBox(g, 0.44, 0.22, 0.07, s * 0.68, 0.92, -2.26, tail); // vertical MPV taillights
+      addBox(g, 0.12, 0.14, 0.07, s * 0.80, 0.78, -2.26, amber);
+      addBox(g, 0.06, 0.10, 2.2, s * 0.90, 0.30, 0, trim); // side step
+    }
+    addBox(g, 1.18, 0.30, 0.08, 0, 0.74, 2.26, grille); // big Innova grille
+    addBox(g, 1.24, 0.05, 0.09, 0, 0.87, 2.26, chrome);
+    addBox(g, 1.24, 0.05, 0.09, 0, 0.64, 2.26, chrome);
+    return g;
+  }
+
+  // Toyota Hilux double-cab pickup: high flat bonnet, upright double-cab, real open rear cargo bed
+  const frontCab = new THREE.Mesh(extrudeSide([
+    [-0.58, 0.42], [2.28, 0.42], [2.32, 0.92], [2.16, 1.08], [1.14, 1.12], [-0.58, 1.12],
+  ], 1.72, 0.08), bm);
+  frontCab.userData.castShadow = true;
+  g.add(frontCab);
+  const cabGlass = new THREE.Mesh(extrudeSide([
+    [-0.52, 1.10], [-0.46, 1.82], [0.56, 1.82], [1.12, 1.10],
+  ], 1.50, 0.06), glass);
+  g.add(cabGlass);
+  addBox(g, 1.56, 0.09, 1.08, 0, 1.85, 0.05, bm); // cab roof
+  // Real open rear pickup bed (floor, black bedliner, side walls, tailgate)
+  addBox(g, 1.72, 0.14, 1.76, 0, 0.49, -1.46, bm);
+  addBox(g, 1.54, 0.08, 1.62, 0, 0.57, -1.46, trim); // matte black bedliner
+  addBox(g, 1.72, 0.60, 0.12, 0, 0.82, -2.28, bm);   // tailgate
+  addBox(g, 1.68, 0.06, 0.14, 0, 1.13, -2.28, trim); // tailgate top cap
+  for (const s of [1, -1]) {
+    addBox(g, 0.12, 0.60, 1.76, s * 0.80, 0.82, -1.46, bm);   // bed side walls
+    addBox(g, 0.14, 0.06, 1.76, s * 0.80, 1.13, -1.46, trim); // bed rail cap
+    // Chrome sports roll-bar in the bed
+    addBox(g, 0.06, 0.72, 0.06, s * 0.64, 1.44, -0.70, chrome);
+    // Flared pickup fenders & side running boards
+    addBox(g, 0.08, 0.08, 2.0, s * 0.94, 0.34, 0.25, trim);
+    // Tall headlights & vertical pickup taillights
+    addBox(g, 0.40, 0.16, 0.07, s * 0.68, 0.96, 2.30, head);
+    addBox(g, 0.22, 0.34, 0.07, s * 0.76, 0.86, -2.32, tail);
+    addBox(g, 0.12, 0.12, 0.07, s * 0.76, 0.66, -2.32, amber);
+  }
+  addBox(g, 1.34, 0.06, 0.06, 0, 1.80, -0.70, chrome); // sports bar crossbar
+  addBox(g, 1.24, 0.36, 0.08, 0, 0.84, 2.31, grille);  // bold Hilux front grille
+  addBox(g, 1.30, 0.05, 0.09, 0, 1.00, 2.31, chrome);
+  addBox(g, 1.80, 0.14, 0.16, 0, 0.44, 2.28, trim);    // front bull-bar bumper
+  return g;
+}
+
 // ---------- Build Rounded Car Mesh ----------
 export function buildRoundedCarMesh({
   colorHex,
