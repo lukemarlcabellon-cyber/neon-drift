@@ -99,3 +99,21 @@ export function applyHills(root) {
     else o.position.y += box.isEmpty() ? heightAt(o.position.x) : lift();
   }
 }
+
+// Airtime: if the road drops away faster than gravity pulls the car down, it takes off.
+// ground = { y, sx } under the car. Returns how hard it landed (m/s), or 0.
+const POP = 1.4; // a little extra lift so jumps are easy to feel
+export function fly(car, ground, dt) {
+  const climb = car.v * ground.sx * Math.sin(car.h); // the road's up or down speed under the car
+  const was = car.air;
+  const vy = (was ? was.vy : car.climb || 0) - 9.81 * dt;
+  const y = (was ? was.y : car.y || 0) + vy * dt;
+  car.climb = climb;
+  if (y > ground.y + (was ? 0 : 0.0015)) {
+    if (was) Object.assign(was, { y, vy });
+    else if (Math.abs(car.v) > 12) car.air = { y, vy: vy > 0 ? vy * POP : vy, sx: ground.sx };
+    return 0;
+  }
+  car.air = null;
+  return was ? Math.max(0, climb - vy) : 0;
+}

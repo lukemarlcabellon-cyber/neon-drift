@@ -40,6 +40,8 @@ export function placeCar(car, p) {
   car.z = p.z;
   car.h = p.h;
   car.v = 0;
+  car.air = null;
+  car.climb = 0;
   car.y = p.y || 0;
   car.steer = 0;
   car.gear = "D";
@@ -107,6 +109,11 @@ export function torqueCurve(rpm) {
 
 // ---------- Physics step ----------
 export function stepCar(car, input, dt) {
+  if (car.air) { // no grip in the air: the car keeps its speed and direction
+    car.x += Math.sin(car.h) * car.v * dt;
+    car.z += Math.cos(car.h) * car.v * dt;
+    return;
+  }
   car.shiftCooldown = Math.max(0, car.shiftCooldown - dt);
   car.shiftBlip = Math.max(0, car.shiftBlip - dt);
   const fwd = car.gear === "D";

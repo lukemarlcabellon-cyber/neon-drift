@@ -18,13 +18,14 @@ import {
 } from "./gfx.js";
 
 // ---------- DOM ----------
-import { heightAt, slopeAt, applyHills, enableHills } from "./hills.js";
+import { heightAt, slopeAt, applyHills, enableHills, fly } from "./hills.js";
 import { mergeStatic, makeAutoScale, makeTilt } from "./mobile.js";
 import { addDistrict, makeCuller, drawMinimap } from "./district.js";
 import { G, inGarage, garageSurface } from "./garage.js";
 import { setCarLevel } from "./hills.js";
 // Height and slope under the car: car park floors, otherwise the terrain.
 function carGround() {
+  if (car.air) return { y: car.air.y, sx: car.air.sx }; // in the air
   if (world && world.kind === "roam" && inGarage(car.x, car.z)) return garageSurface(car.x, car.z, car.y || 0);
   const wx = world ? car.x - world.w / 2 : 0;
   return { y: heightAt(wx), sx: slopeAt(wx) };
@@ -1512,7 +1513,20 @@ function toggleTransmission() {
 
 // ---------- Update ----------
 function update(dt) {
+  const flying = car.air;
+  car.air = null; // read the real ground first
   const under = carGround();
+  car.air = flying;
+  if (world.kind === "roam" && !inGarage(car.x, car.z)) {
+    const landed = fly(car, under, dt);
+    if (landed > 1.5) { // thump: the springs compress and the wheels chirp
+      sus.heave.v -= Math.min(0.9, landed * 0.16);
+      sus.pitch.v += Math.min(0.5, landed * 0.06);
+      game.shake = Math.min(0.3, landed * 0.04);
+      sound.collision();
+    }
+    if (car.air) { under.y = car.air.y; under.sx = car.air.sx; }
+  } else car.air = null;
   car.y = under.y;
   car.grade = under.sx * Math.sin(car.h);
   setCarLevel(world.kind === "roam" && inGarage(car.x, car.z) ? car.y : 0);
