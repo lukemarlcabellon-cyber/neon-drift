@@ -2,6 +2,7 @@
 // Units: meters, seconds, radians. Heading h: forward = (sin h, 0, cos h); +Z is "south" on the map.
 
 import { G, garageWalls, inGarage, garageSurface } from "./garage.js";
+import { getVehicle } from "./vehicles.js";
 
 export const CAR = { hw: 0.95, hl: 2.15, wheelbase: 2.7, maxSteer: 0.6 };
 export const IDLE_RPM = 800;
@@ -29,7 +30,7 @@ const UNDERSTEER_SPEED = 14;    // smaller = runs wide sooner (m/s)
 export function makeCar() {
   return {
     x: 0, z: 0, h: 0, v: 0, steer: 0,
-    gear: "D", gearIdx: 1, rpm: IDLE_RPM, revRate: 0, auto: true, trans: "auto", cvtRatio: 2.6,
+    gear: "D", gearIdx: 1, rpm: IDLE_RPM, revRate: 0, auto: true, trans: "auto", cvtRatio: 2.6, vehicleId: "civic",
     shiftCooldown: 0, throttle: 0, shiftBlip: 0, gas: 0, brakeAmt: 0, grip: TYRE_GRIP, slip: 0,
     t: 0, launchRun: false, launchHold: false, launchEnd: "", launchSlip: 0,
   };
@@ -65,9 +66,13 @@ export function placeCar(car, p) {
   car.launchSlip = 0;
 }
 
+function carGearTops(car) {
+  return getVehicle(car.vehicleId).gearTopsKmh.map((k) => k / 3.6);
+}
 function topFor(car) {
   if (car.gear === "R") return REV_TOP;
-  if (car.gear === "D") return (car.trans || (car.auto ? "auto" : "manual")) === "cvt" ? GEAR_TOPS[4] : GEAR_TOPS[car.gearIdx - 1];
+  const tops = carGearTops(car);
+  if (car.gear === "D") return (car.trans || (car.auto ? "auto" : "manual")) === "cvt" ? tops[4] : tops[car.gearIdx - 1];
   return 0;
 }
 
@@ -105,9 +110,19 @@ export function shiftDown(car) {
   return true;
 }
 
-export function torqueCurve(rpm) {
-  const t = clamp((rpm - IDLE_RPM) / (REDLINE - IDLE_RPM), 0, 1);
-  return 0.62 + 0.38 * Math.sin(Math.PI * t);
+export function torqueCurve(rpm, vehicleId = "civic") {
+  const spec = getVehicle(vehicleId);
+  const t = clamp((rpm - spec.idleRpm) / (spec.redline - spec.idleRpm), 0, 1);
+  if (spec.fuel === "diesel") {
+    // Turbodiesel: huge low-end torque peaking early (20-55% RPM), tapers near redline
+    return 0.72 + 0.42 * Math.sin(Math.PI * Math.pow(t, 0.58));
+  }
+  if (spec.vtec) {
+    // Civic VTEC: pulls strong down low and gets a crisp top-end surge above ~70% RPM
+    const vtecBoost = t > 0.68 ? (t - 0.68) * 0.42 : 0;
+    return 0.62 + 0.38 * Math.sin(Math.PI * t) + vtecBoost;
+  }
+  return 0.64 + 0.36 * Math.sin(Math.PI * t);
 }
 
 // ---------- Physics step ----------
@@ -177,6 +192,11 @@ export function stepCar(car, input, dt) {
   const sr = 3.2 * (unwinding ? Math.max(0.75, calm) : calm) * dt;
   car.steer += clamp(target - car.steer, -sr, sr);
 
+  const spec = getVehicle(car.vehicleId);
+  const vIdle = spec.idleRpm, vRed = spec.redline, vSpan = vRed - vIdle;
+  const vTops = spec.gearTopsKmh.map((k) => k / 3.6);
+  const vMax = vTops[4];
+
   // Transmission mode sync ("auto" | "cvt" | "manual")
   const modeT = car.trans || (car.auto ? "auto" : "manual");
   car.auto = modeT === "auto";
@@ -190,12 +210,12 @@ export function stepCar(car, input, dt) {
   if (fwd && !isCvt && car.shiftCooldown <= 0) {
     const v = Math.abs(car.v);
     const i = car.gearIdx;
-    const ratio = v / GEAR_TOPS[i - 1];
+    const ratio = v / vTops[i - 1];
     const slopeUp = (car.grade || 0) > 0.04, slopeDown = (car.grade || 0) < -0.04;
-    // Smooth adaptive shift points: light throttle ~2300 rpm, mid ~3800, WOT ~6000 rpm.
-    const upRpm = Math.min(6200, 2250 + 3950 * Math.pow(car.load, 1.35) + (slopeUp ? 1200 : 0));
-    const upAt = car.launchRun ? 0.94 : (upRpm - IDLE_RPM) / (REDLINE - IDLE_RPM);
-    const lower = i > 1 ? v / GEAR_TOPS[i - 2] : 1;
+    // Smooth adaptive shift points scaled to each vehicle's real RPM band (diesel shifts earlier than gas!)
+    const upFrac = Math.min(0.95, 0.25 + 0.69 * Math.pow(car.load, 1.3) + (slopeUp ? 0.16 : 0));
+    const upAt = car.launchRun ? 0.94 : upFrac;
+    const lower = i > 1 ? v / vTops[i - 2] : 1;
     // Responsive real-world kickdown: mashing throttle below 68% of current gear drops down cleanly.
     const kick = throttle > 0.82 && ratio < 0.68 && lower < 0.84;
     const downAt = brake || slopeDown ? 0.46 : 0.28;
@@ -227,42 +247,36 @@ export function stepCar(car, input, dt) {
   const ratio = top > 0 ? clamp(Math.abs(car.v) / top, 0, 1) : 0;
   let rpmTarget;
   if (freeRev) {
-    rpmTarget = IDLE_RPM + throttle * (REDLINE - IDLE_RPM); // N and P rev to the limiter
+    rpmTarget = vIdle + throttle * vSpan;
   } else if (isCvt) {
-    // Realistic CVT: holds low rpm when cruising, sweeps to torque peak & holds steady under gas (no shift drops).
     const v = Math.abs(car.v);
-    const speed01 = clamp01((v - 1.75) / (150 / 3.6 - 1.75));
-    const hillAdd = Math.max(0, (car.grade || 0)) * 5500;
-    const cruiseRpm = IDLE_RPM + 500 + speed01 * 1850;
-    const powerRpm = 2000 + car.load * 3100 + speed01 * 700 + hillAdd;
-    rpmTarget = v < 1.8 && throttle === 0 ? IDLE_RPM : Math.max(cruiseRpm, powerRpm * (0.35 + 0.65 * clamp01(throttle * 1.4 + speed01 * 0.45)));
-    if (brake && v > 6) rpmTarget = Math.max(rpmTarget, 1700 + speed01 * 1200);
+    const speed01 = clamp01((v - 1.75) / (vMax - 1.75));
+    const hillAdd = Math.max(0, (car.grade || 0)) * vSpan * 0.9;
+    const cruiseRpm = vIdle + vSpan * (0.09 + speed01 * 0.32);
+    const powerRpm = vIdle + vSpan * (0.21 + car.load * 0.54 + speed01 * 0.12) + hillAdd;
+    rpmTarget = v < 1.8 && throttle === 0 ? vIdle : Math.max(cruiseRpm, powerRpm * (0.35 + 0.65 * clamp01(throttle * 1.4 + speed01 * 0.45)));
+    if (brake && v > 6) rpmTarget = Math.max(rpmTarget, vIdle + vSpan * (0.16 + speed01 * 0.2));
   } else {
-    // Creep speed (about 6 km/h) is carried at idle; revs climb only above it.
     const rev01 = clamp((Math.abs(car.v) - 1.75) / (top - 1.75), 0, 1);
-    rpmTarget = IDLE_RPM + rev01 * (REDLINE - IDLE_RPM);
-    if (throttle > 0 && ratio < 1) rpmTarget = Math.max(rpmTarget, IDLE_RPM + (1 - ratio) * (car.gearIdx === 1 ? 2200 : 700));
+    rpmTarget = vIdle + rev01 * vSpan;
+    if (throttle > 0 && ratio < 1) rpmTarget = Math.max(rpmTarget, vIdle + (1 - ratio) * vSpan * (car.gearIdx === 1 ? 0.36 : 0.12));
   }
-  if (hold) rpmTarget = LAUNCH_RPM + Math.sin(car.t * 30) * 50;
-  rpmTarget = clamp(rpmTarget, IDLE_RPM, REDLINE + 80);
-  // Soft limiter bounce when the revs sit on the redline.
-  if (throttle > 0 && !hold && rpmTarget > REDLINE - 120) {
-    rpmTarget = REDLINE - 320 + 600 * (0.5 + 0.5 * Math.sin(car.t * 28));
+  if (hold) rpmTarget = spec.launchRpm + Math.sin(car.t * 30) * 50;
+  rpmTarget = clamp(rpmTarget, vIdle, vRed + 70);
+  if (throttle > 0 && !hold && rpmTarget > vRed - 110) {
+    rpmTarget = vRed - 280 + 520 * (0.5 + 0.5 * Math.sin(car.t * (spec.fuel === "diesel" ? 18 : 28)));
   }
-  // Revs climb fast (idle to redline in about 0.7 s) and fall slowly (about 1.2 s)
-  // when revving free. In gear they follow the wheels, so they drop faster on a shift.
   const rising = rpmTarget > car.rpm;
-  const kRpm = rising ? 5.2 : freeRev ? 2.5 : 6.5;
+  const kRpm = spec.fuel === "diesel" ? (rising ? 4.2 : freeRev ? 2.1 : 5.4) : (rising ? 5.2 : freeRev ? 2.5 : 6.5);
   if (freeRev) {
-    // Flywheel inertia: revs gather speed, then coast down and settle at idle.
     let want;
-    if (throttle > 0) want = 11000 * throttle * (0.55 + 0.45 * torqueCurve(car.rpm));
-    else if (car.rpm > IDLE_RPM + 300) want = -(2800 + 3800 * clamp01((car.rpm - IDLE_RPM) / (REDLINE - IDLE_RPM)));
-    else want = (IDLE_RPM - car.rpm) * 7;
+    const revSpeed = spec.fuel === "diesel" ? 7200 : 11000;
+    if (throttle > 0) want = revSpeed * throttle * (0.55 + 0.45 * torqueCurve(car.rpm, car.vehicleId));
+    else if (car.rpm > vIdle + 250) want = -(2200 + 3000 * clamp01((car.rpm - vIdle) / vSpan));
+    else want = (vIdle - car.rpm) * 7;
     car.revRate += (want - car.revRate) * (1 - Math.exp(-dt * 14));
-    car.rpm = Math.max(IDLE_RPM - 90, car.rpm + car.revRate * dt);
-    // Rev limiter: a quick fuel cut, so the needle bounces.
-    if (throttle > 0 && car.rpm > REDLINE - 40) { car.rpm = REDLINE - 320; car.revRate = 0; }
+    car.rpm = Math.max(vIdle - 80, car.rpm + car.revRate * dt);
+    if (throttle > 0 && car.rpm > vRed - 40) { car.rpm = vRed - 260; car.revRate = 0; }
   } else {
     car.revRate = 0;
     car.rpm += (rpmTarget - car.rpm) * (1 - Math.exp(-dt * kRpm));
@@ -272,16 +286,14 @@ export function stepCar(car, input, dt) {
   // Drive force. Launch control adds a short, strong boost from a stop.
   let a = 0;
   if (throttle > 0 && top > 0 && ratio < 0.999 && !hold) {
-    const base = fwd ? 8 : 4.2;
+    const base = (fwd ? 8 : 4.2) * spec.power;
     const boost = car.launchRun ? 1.15 : 1;
-    a = (fwd ? 1 : -1) * throttle * base * boost * torqueCurve(car.rpm) * (1 - 0.5 * ratio * ratio * ratio);
+    a = (fwd ? 1 : -1) * throttle * base * boost * torqueCurve(car.rpm, car.vehicleId) * (1 - 0.5 * ratio * ratio * ratio);
     if (fwd && isCvt) {
-      // Continuous ratio multiplier: smooth pull with zero shift interruptions.
       a *= clamp(0.32 + ((car.cvtRatio || 2.6) - 0.58) * 0.15, 0.34, 0.68) * (1 - 0.35 * ratio);
     } else if (fwd) {
-      // Taller gears multiply torque less, and lug when the revs are too low.
-      a *= [1, 0.74, 0.56, 0.46, 0.4][car.gearIdx - 1];
-      if (car.gearIdx > 2) a *= car.launchRun ? 1 : 0.15 + 0.85 * clamp01((car.rpm - 1400) / 3000);
+      a *= spec.torqueMult[car.gearIdx - 1];
+      if (car.gearIdx > 2) a *= car.launchRun ? 1 : 0.15 + 0.85 * clamp01((car.rpm - vIdle) / (vSpan * 0.48));
     }
   }
   if (car.shiftBlip > 0 && !car.launchRun && !isCvt) a *= 0.6; // crisp shift torque dip
@@ -298,7 +310,7 @@ export function stepCar(car, input, dt) {
   let dec;
   if (input.hand) dec = 13;
   else if (park) dec = 20;
-  else if (brake) dec = 1.5 + 8 * car.brakeAmt;
+  else if (brake) dec = (1.5 + 8 * car.brakeAmt) * spec.brakeScale;
   else if (creeping && car.v * dir <= 1.75) dec = 0;
   else dec = 0.35 + 0.0006 * car.v * car.v;
   // Engine braking: lifting off slows the car, more in low gears and at high revs.
@@ -318,7 +330,7 @@ export function stepCar(car, input, dt) {
   if (top > 0 && Math.abs(car.v) > top) car.v = moveToward(car.v, Math.sign(car.v) * top, 9 * dt);
 
   // Grip changes over a fraction of a second, like weight moving on the springs.
-  const gripTarget = brake ? GRIP_BRAKING : throttle > 0 ? GRIP_ON_GAS : TYRE_GRIP;
+  const gripTarget = (brake ? GRIP_BRAKING : throttle > 0 ? GRIP_ON_GAS : TYRE_GRIP) * spec.gripScale;
   car.grip = moveToward(car.grip, gripTarget, 6 * dt);
 
   // Bicycle model with understeer, capped by tyre grip. No motion, no turning.
@@ -532,18 +544,29 @@ function railHit(car) {
 
 // ---------- Free roam ----------
 export function makeRoamWorld() {
-  const wd = makeWorld(540, 390);
+  const wd = makeWorld(780, 390);
   wd.kind = "roam";
   const HR = 5;
   const hCenters = [20, 100, 180];
-  const vCenters = [30, 110, 190, 270, 350, 430, 510];
-  for (const c of hCenters) wd.roads.push({ x: 0, z: c - HR, w: 540, d: HR * 2, dir: "h" });
+  const vCenters = [30, 110, 190, 270, 350, 430, 510, 750];
+  for (const c of hCenters) wd.roads.push({ x: 0, z: c - HR, w: 780, d: HR * 2, dir: "h" });
   for (const c of vCenters) {
-    const len = c < 200 || c === 510 ? 375 : c === 430 ? 375 : 200;
+    const len = c < 200 || c === 430 || c === 510 || c === 750 ? 375 : 200;
     wd.roads.push({ x: c - HR, z: 0, w: HR * 2, d: len, dir: "v" });
   }
   wd.roads.push({ x: 0, z: 255, w: 195, d: 10, dir: "h" }); // residential street
-  wd.roads.push({ x: 0, z: 365, w: 540, d: 10, dir: "h" }); // south boulevard loop
+  wd.roads.push({ x: 0, z: 365, w: 780, d: 10, dir: "h" }); // south highway boulevard loop
+  // Highway rest stop / top-speed turnaround plaza at east end
+  wd.lots.push({ x: 690, z: 108, w: 52, d: 64 });
+  // Ambient traffic lanes for lightweight AI cars
+  wd.trafficLanes = [
+    { axis: "x", fixed: 102.5, min: 15, max: 760, dir: 1, speed: 12 },
+    { axis: "x", fixed: 97.5,  min: 15, max: 760, dir: -1, speed: 14 },
+    { axis: "x", fixed: 22.5,  min: 15, max: 760, dir: 1, speed: 16 },
+    { axis: "x", fixed: 182.5, min: 15, max: 760, dir: 1, speed: 11 },
+    { axis: "x", fixed: 367.5, min: 20, max: 750, dir: -1, speed: 15 },
+    { axis: "z", fixed: 192.5, min: 20, max: 360, dir: 1, speed: 10 },
+  ];
   // Houses, a second parking lot, and the viewpoint at the top of the hill
   const tints = [0x6b7299, 0x8a6a7d, 0x5f8088];
   [44, 62, 80, 98, 124, 142, 160, 178].forEach((x, i) => {

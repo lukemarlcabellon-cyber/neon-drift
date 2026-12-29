@@ -94,6 +94,8 @@ export function addDistrict(g, wd, M) {
   sign(30, 268, "PARKING", "#1b4fa8");
   sign(356, 174, "DRIFT PLAZA", "#7a2a8f");
   sign(194, 362, "SOUTH BLVD", "#14663f");
+  sign(518, 92, "HIGHWAY 780M", "#14663f");
+  sign(742, 108, "LOOP", "#1b4fa8");
 
   const concrete = std(0x3a3d52), edge = basic(0xb388ff);
   const slab = (x0, x1, z0, z1, y, mat = concrete, t = 0.2) =>

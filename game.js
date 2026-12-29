@@ -23,6 +23,7 @@ import { mergeStatic, makeAutoScale, makeTilt } from "./mobile.js";
 import { addDistrict, makeCuller, drawMinimap } from "./district.js";
 import { G, inGarage, garageSurface } from "./garage.js";
 import { setCarLevel } from "./hills.js";
+import { VEHICLE_ORDER, getVehicle } from "./vehicles.js";
 // Height and slope under the car: car park floors, otherwise the terrain.
 function carGround() {
   if (car.air) return { y: car.air.y, sx: car.tilt }; // in the air
@@ -375,11 +376,20 @@ function drawGauges(g, d) {
     value: d.speed, digital: String(Math.round(d.speed)), unit: "km/h",
     accent: "#5ef2ff", fmt: (v) => String(v),
   });
+  const vSpec = getVehicle(d.vehicleId);
+  const shiftOn = d.rpm >= (vSpec.vtec ? 5800 : vSpec.redline - 300);
   drawDial(g, {
-    cx: 392, cy: 114, r: 86, max: 8000, major: 1000, minor: 500,
-    value: d.rpm, digital: String(Math.round(d.rpm / 10) * 10), unit: "rpm",
-    accent: "#b388ff", redFrom: REDLINE, fmt: (v) => String(v / 1000),
+    cx: 392, cy: 114, r: 86, max: vSpec.dialMax, major: 1000, minor: 500,
+    value: d.rpm, digital: String(Math.round(d.rpm / 10) * 10), unit: vSpec.fuel === "diesel" ? "rpm · DSL" : "rpm",
+    accent: shiftOn ? "#ffaa33" : "#b388ff", redFrom: vSpec.redline, fmt: (v) => String(v / 1000),
   });
+  // Civic amber VTEC / universal shift lamp above gear box
+  if (shiftOn) {
+    g.fillStyle = "rgba(255, 170, 51, 0.22)";
+    g.beginPath(); g.roundRect(228, 30, 56, 12, 6); g.fill();
+    g.fillStyle = "#ffaa33"; g.font = gaugeFont(8.5, 900);
+    g.fillText(vSpec.vtec ? "VTEC" : "SHIFT", 256, 36);
+  }
 
   // Central gear display card
   g.fillStyle = "rgba(16, 20, 42, 0.9)";
@@ -468,28 +478,29 @@ const spring = () => ({ x: 0, v: 0 });
 const wheelRest = new Map([...wheelSet].map((w) => [w, w.position.y]));
 let droop = 0;
 const sus = { pitch: spring(), roll: spring(), heave: spring(), t: 0, v: 0, h: 0, grade: 0 };
-function stepSpring(s, target, dt) {
-  s.v += (110 * (target - s.x) - 8 * s.v) * dt; // about 1.7 Hz, a small rebound
+function stepSpring(s, target, dt, k = 110, damp = 8) {
+  s.v += (k * (target - s.x) - damp * s.v) * dt;
   s.x += s.v * dt;
 }
 function updateSuspension() {
   const dt = Math.min(0.05, clockT - sus.t);
   if (dt <= 0) return; // paused
+  const vs = getVehicle(car.vehicleId).sus;
   const clip = (n) => Math.max(-11, Math.min(11, n));
   const accel = clip((car.v - sus.v) / dt);
   const side = clip(car.v * Math.atan2(Math.sin(car.h - sus.h), Math.cos(car.h - sus.h)) / dt);
   // Crests, dips and collisions bounce the body.
-  if (!car.air) sus.heave.v += Math.max(-0.5, Math.min(0.5, -((car.grade || 0) - sus.grade) * car.v * 0.6));
+  if (!car.air) sus.heave.v += Math.max(-0.55, Math.min(0.55, -((car.grade || 0) - sus.grade) * car.v * (vs.k < 90 ? 0.8 : 0.6)));
   if (game.shake > 0.3) sus.heave.v += (Math.random() - 0.5) * game.shake * 0.25;
   Object.assign(sus, { t: clockT, v: car.v, h: car.h, grade: car.grade || 0 });
   for (let left = dt; left > 0; left -= 1 / 120) {
     const step = Math.min(left, 1 / 120);
-    stepSpring(sus.pitch, -accel * 0.0058, step); // dive on braking, squat on gas
-    stepSpring(sus.roll, side * 0.006, step);     // lean out of corners
-    stepSpring(sus.heave, car.air ? 0.07 : 0, step); // the body lifts off its springs
+    stepSpring(sus.pitch, -accel * vs.pitchMul, step, vs.k, vs.damp); // dive/squat tuned per vehicle weight
+    stepSpring(sus.roll, side * vs.rollMul, step, vs.k, vs.damp);     // body roll tuned per vehicle height
+    stepSpring(sus.heave, car.air ? 0.08 : 0, step, vs.k, vs.damp);
   }
   sprung.rotation.set(sus.pitch.x, 0, sus.roll.x);
-  sprung.position.y = Math.max(-0.13, Math.min(0.08, sus.heave.x));
+  sprung.position.y = vs.rideH + Math.max(-0.14, Math.min(0.11, sus.heave.x));
   // Wheels hang down in the air and come back up as the car lands.
   droop += ((car.air ? 0.1 : 0) - droop) * (1 - Math.exp(-dt * (car.air ? 7 : 25)));
   wheelRest.forEach((y, w) => { w.position.y = y - droop; });
@@ -861,7 +872,46 @@ function bayLines(parent, bay, ox, oz, mat, y) {
   if (bay.open !== "south") seg(x + w / 2, z + d, w + t, t);
 }
 
-let cull = null, mapAcc = 0;
+let cull = null, mapAcc = 0, trafficCars = [], trafficTick = 0;
+function buildTraffic(wd) {
+  trafficCars = [];
+  if (!wd.trafficLanes || wd.kind !== "roam") return;
+  const cols = [0xff5f7e, 0x4fc3ff, 0xffb84d, 0xd0d8e8, 0x7dffb2, 0xb388ff];
+  wd.trafficLanes.forEach((lane, i) => {
+    const cg = makeCarMesh(cols[i % cols.length], false);
+    const pos = lane.min + ((i * 115) % (lane.max - lane.min));
+    const tc = { lane, pos, mesh: cg.group, x: lane.axis === "x" ? pos : lane.fixed, z: lane.axis === "x" ? lane.fixed : pos };
+    tc.mesh.position.set(tc.x - wd.w / 2, 0, tc.z - wd.d / 2);
+    tc.mesh.rotation.y = lane.axis === "x" ? (lane.dir > 0 ? Math.PI / 2 : -Math.PI / 2) : (lane.dir > 0 ? 0 : Math.PI);
+    worldGroup.add(tc.mesh);
+    trafficCars.push(tc);
+  });
+}
+function updateTraffic(dt) {
+  if (!trafficCars.length || !world) return;
+  trafficTick++;
+  const ox = -world.w / 2, oz = -world.d / 2;
+  const farLim = highGfx ? 175 : 110;
+  const farLim2 = farLim * farLim;
+  for (const tc of trafficCars) {
+    const dx = tc.x - car.x, dz = tc.z - car.z;
+    const d2 = dx * dx + dz * dz;
+    // Simplified distant AI: cars >140m away update every 4th frame with 4x dt
+    const isFar = d2 > 140 * 140;
+    if (isFar && (trafficTick & 3) !== 0) continue;
+    const stepDt = isFar ? dt * 4 : dt;
+    tc.pos += tc.lane.dir * tc.lane.speed * stepDt;
+    if (tc.pos > tc.lane.max) tc.pos = tc.lane.min;
+    if (tc.pos < tc.lane.min) tc.pos = tc.lane.max;
+    tc.x = tc.lane.axis === "x" ? tc.pos : tc.lane.fixed;
+    tc.z = tc.lane.axis === "x" ? tc.lane.fixed : tc.pos;
+    tc.mesh.visible = d2 < farLim2;
+    if (tc.mesh.visible) {
+      const wx = tc.x + ox, wz = tc.z + oz;
+      tc.mesh.position.set(wx, heightAt(wx), wz);
+    }
+  }
+}
 const mapEl = byId("minimap"), mapCtx = mapEl.getContext("2d");
 function updateMap(dt) {
   mapAcc += dt;
@@ -879,12 +929,13 @@ function loadWorld(wd) {
   enableHills(wd.kind === "roam");
   worldGroup = buildWorldScene(wd);
   applyHills(worldGroup);
-  if (wd.kind === "roam") addDistrict(worldGroup, wd, M);
+  if (wd.kind === "roam") { addDistrict(worldGroup, wd, M); buildTraffic(wd); } else { trafficCars = []; }
   mergeStatic(worldGroup, new Set(targetFx ? [targetFx.fill, targetFx.pm] : []));
   cull = makeCuller(worldGroup);
   worldGroup.updateMatrixWorld(true);
+  const trafficSet = new Set(trafficCars.map((t) => t.mesh));
   worldGroup.traverse((o) => {
-    if (o !== worldGroup) {
+    if (o !== worldGroup && !trafficSet.has(o)) {
       o.matrixAutoUpdate = false;
       o.updateMatrix();
     }
@@ -910,7 +961,7 @@ const sound = (() => {
   let exhSrc = null, exhFilt = null, exhGain = null;
   let intakeSrc = null, intakeFilt = null, intakeGain = null;
   let prevThrottle = 0, lastPop = -1;
-  let skidGain = null, skidFilt = null;
+  let skidGain = null, skidFilt = null, turboOsc = null, turboGain = null;
 
   function makeNoise(sec) {
     const buf = ac.createBuffer(1, Math.floor(ac.sampleRate * sec), ac.sampleRate);
@@ -1060,6 +1111,15 @@ const sound = (() => {
     intakeFilt.connect(intakeGain);
     intakeGain.connect(engBus);
     intakeSrc.start();
+    // Subtle turbo spool whistle for diesel engines (Innova / Hilux)
+    turboOsc = ac.createOscillator();
+    turboOsc.type = "sine";
+    turboOsc.frequency.value = 1400;
+    turboGain = ac.createGain();
+    turboGain.gain.value = 0;
+    turboOsc.connect(turboGain);
+    turboGain.connect(master);
+    turboOsc.start();
     return true;
   }
 
@@ -1105,38 +1165,52 @@ const sound = (() => {
     o.stop(at + 0.12);
   }
 
-  function setEngine(rpm, active, throttle) {
+  function setEngine(rpm, active, throttle, vehicleId = "civic") {
     if (!ac) return;
+    const spec = getVehicle(vehicleId);
+    const isDiesel = spec.fuel === "diesel";
     const t = ac.currentTime;
-    const ratio = Math.min(1, Math.max(0, (rpm - 800) / (REDLINE - 800)));
+    const ratio = Math.min(1, Math.max(0, (rpm - spec.idleRpm) / (spec.redline - spec.idleRpm)));
     const thr = active ? Math.min(1, Math.max(0, throttle)) : 0;
-    for (const { o } of oscs) o.playbackRate.setTargetAtTime(Math.max(0.2, rpm / LOOP_RPM), t, 0.018);
+    // Diesel playback pitch is deeper & punchier than gas inline-4
+    const pitchScale = isDiesel ? 0.72 : (spec.vtec ? 1.0 : 0.92);
+    for (const { o } of oscs) o.playbackRate.setTargetAtTime(Math.max(0.2, (rpm / LOOP_RPM) * pitchScale), t, 0.018);
 
-    // VTEC crossover: sharp high-cam tone opening above ~4,800 RPM under throttle
-    const vtec = active && thr > 0.25 ? Math.min(1, Math.max(0, (rpm - 4700) / 550)) : 0;
-    // Bright Civic midrange tone + VTEC high-lift cam jump
-    engTone.frequency.setTargetAtTime(340 + ratio * 1950 + thr * 1050 + vtec * 1350, t, 0.04);
-    engDrive.gain.setTargetAtTime(0.75 + thr * 0.95 + ratio * 0.25 + vtec * 0.55, t, 0.04);
-    exhFilt.frequency.setTargetAtTime(180 + ratio * 460 + thr * 320 + vtec * 380, t, 0.05);
-    const overrun = active && thr < 0.05 && rpm > 2200; // coasting in gear or revs falling
-    exhGain.gain.setTargetAtTime(active ? 0.055 + ratio * 0.085 + thr * 0.11 + vtec * 0.04 + (overrun ? 0.055 : 0) : 0, t, 0.05);
-    // Crisp stainless overrun pop/burble on throttle lift
-    if (overrun && rpm > 3000 && t - lastPop > 0.22 && Math.random() < 0.06) {
-      lastPop = t;
-      pop(t + 0.02, 0.05 + Math.random() * 0.08);
+    const vtec = !isDiesel && spec.vtec && active && thr > 0.25 ? Math.min(1, Math.max(0, (rpm - 4700) / 550)) : 0;
+    if (isDiesel) {
+      // Deep turbodiesel knock + low-end growl
+      engTone.frequency.setTargetAtTime(190 + ratio * 620 + thr * 420, t, 0.05);
+      engDrive.gain.setTargetAtTime(1.05 + thr * 0.85 + ratio * 0.15, t, 0.05);
+      exhFilt.frequency.setTargetAtTime(110 + ratio * 240 + thr * 210, t, 0.06);
+      exhGain.gain.setTargetAtTime(active ? 0.07 + ratio * 0.06 + thr * 0.1 : 0, t, 0.06);
+      intakeFilt.frequency.setTargetAtTime(520 + ratio * 980 + thr * 420, t, 0.05);
+      intakeGain.gain.setTargetAtTime(active ? thr * (0.04 + ratio * 0.07) : 0, t, 0.06);
+    } else {
+      engTone.frequency.setTargetAtTime((spec.vtec ? 340 : 280) + ratio * (spec.vtec ? 1950 : 1450) + thr * 980 + vtec * 1350, t, 0.04);
+      engDrive.gain.setTargetAtTime(0.7 + thr * 0.9 + ratio * 0.25 + vtec * 0.55, t, 0.04);
+      exhFilt.frequency.setTargetAtTime(175 + ratio * 440 + thr * 300 + vtec * 380, t, 0.05);
+      const overrun = active && thr < 0.05 && rpm > 2200;
+      exhGain.gain.setTargetAtTime(active ? 0.055 + ratio * 0.08 + thr * 0.1 + vtec * 0.04 + (overrun ? 0.05 : 0) : 0, t, 0.05);
+      if (spec.vtec && overrun && rpm > 3000 && t - lastPop > 0.22 && Math.random() < 0.06) {
+        lastPop = t;
+        pop(t + 0.02, 0.05 + Math.random() * 0.08);
+      }
+      intakeFilt.frequency.setTargetAtTime(860 + ratio * 2000 + thr * 600 + vtec * 950, t, 0.04);
+      intakeGain.gain.setTargetAtTime(active ? thr * (0.055 + ratio * 0.11 + vtec * 0.09) : 0, t, 0.05);
     }
-    intakeFilt.frequency.setTargetAtTime(900 + ratio * 2100 + thr * 650 + vtec * 950, t, 0.04);
-    intakeGain.gain.setTargetAtTime(active ? thr * (0.06 + ratio * 0.12 + vtec * 0.09) : 0, t, 0.05);
+    if (turboGain && turboOsc) {
+      const spool = isDiesel && active ? Math.max(0, (rpm - 1400) / (spec.redline - 1400)) * thr : 0;
+      turboOsc.frequency.setTargetAtTime(1400 + spool * 1750, t, 0.08);
+      turboGain.gain.setTargetAtTime(spool * 0.026, t, 0.09);
+    }
 
-    // Uneven idle lope: strong when slow, almost gone at high RPM.
     const idle = active ? 1 - ratio : 0;
-    lfoPitch.gain.setTargetAtTime(2 + idle * 22, t, 0.08);
-    lfoAmpGain.gain.setTargetAtTime(idle * 0.04, t, 0.08);
+    lfoPitch.gain.setTargetAtTime((isDiesel ? 10 : 2) + idle * (isDiesel ? 36 : 22), t, 0.08);
+    lfoAmpGain.gain.setTargetAtTime(idle * (isDiesel ? 0.065 : 0.04), t, 0.08);
 
-    // Level: louder under throttle. Light limiter stutter near redline.
     let lvl = active ? 0.05 + ratio * 0.075 + thr * 0.075 : 0;
     let tc = 0.06;
-    if (active && rpm > REDLINE - 120) {
+    if (active && rpm > spec.redline - 120) {
       const sq = Math.sin(t * Math.PI * 2 * 11) > 0 ? 1 : 0;
       lvl *= 0.55 + 0.45 * sq;
       tc = 0.012;
@@ -1870,6 +1944,7 @@ function updateVisuals(dt, now) {
     gear: gearLabel(car),
     auto: car.auto,
     trans: car.trans || (car.auto ? "auto" : "manual"),
+    vehicleId: car.vehicleId,
     gas: car.gas,
     brake: car.brakeAmt,
     left: signal === -1 && now % 800 < 420,
@@ -1902,7 +1977,7 @@ function updateVisuals(dt, now) {
 
   // Engine sound follows RPM. Tyre squeal also plays during a launch run.
   const active = state === "playing";
-  sound.setEngine(car.rpm, active, active ? car.throttle : 0);
+  sound.setEngine(car.rpm, active, active ? car.throttle : 0, car.vehicleId);
   sound.setSkid(active ? Math.max(car.slip, car.launchSlip || 0) : 0);
 }
 
@@ -1936,6 +2011,7 @@ function frame(now) {
     updateMenuCamera(clockT);
   }
 
+  if (state === "playing") updateTraffic(dt);
   updateVisuals(dt, now);
   updateMap(dt);
   if (highGfx) { // shadows & wet-road reflection follow the car (shadow pass runs every 2nd frame)
@@ -1994,6 +2070,7 @@ window.addEventListener("keydown", (e) => {
   if (state !== "playing" || e.repeat) return;
   if (k === "c") cycleCamera();
   if (k === "t") cycleTimeOfDay();
+  if (k === "v") cycleVehicle();
   else if (k === "l") toggleLaunch();
   else if (k === "z") setSignal(-1);
   else if (k === "x") setSignal(1);
@@ -2126,6 +2203,31 @@ for (const [id, s] of [["sig-l", -1], ["sig-r", 1]]) {
 }
 byId("full-btn").addEventListener("click", (e) => { e.currentTarget.blur(); toggleFullscreen(); });
 if (!document.documentElement.requestFullscreen) byId("full-btn").classList.add("hidden");
+function applyVehicle(id) {
+  const spec = getVehicle(id);
+  car.vehicleId = spec.id;
+  car.rpm = Math.max(spec.idleRpm, Math.min(spec.redline, car.rpm));
+  player.group.scale.set(spec.bodyScale[0], spec.bodyScale[1], spec.bodyScale[2]);
+  if (player.body && player.body.material && player.body.material.color) {
+    player.body.material.color.setHex(spec.defaultColor);
+  }
+  const cb = byId("car-btn");
+  if (cb) { cb.textContent = spec.short; cb.title = `${spec.name} (${spec.fuel.toUpperCase()}) · Press V to switch`; }
+  try { localStorage.setItem("neondrift_car", spec.id); } catch (e) { /* ignore */ }
+}
+function cycleVehicle() {
+  const idx = VEHICLE_ORDER.indexOf(car.vehicleId || "civic");
+  applyVehicle(VEHICLE_ORDER[(idx + 1) % VEHICLE_ORDER.length]);
+}
+try {
+  const savedCar = localStorage.getItem("neondrift_car");
+  if (savedCar) applyVehicle(savedCar);
+  else applyVehicle("civic");
+} catch (e) { applyVehicle("civic"); }
+byId("car-btn").addEventListener("click", (e) => {
+  e.currentTarget.blur();
+  cycleVehicle();
+});
 byId("tod-btn").addEventListener("click", (e) => {
   e.currentTarget.blur();
   cycleTimeOfDay();
