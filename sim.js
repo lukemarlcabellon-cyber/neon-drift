@@ -116,8 +116,8 @@ export function stepCar(car, input, dt) {
   let throttle = 0;
   let brake = 0;
   if (fwd || rev) {
-    if (input.up) throttle = 1;
-    if (input.down) brake = 1;
+    if (input.up) throttle = input.gasAmt ?? 1;
+    if (input.down) brake = input.brakeAmt ?? 1;
   } else if (park) { // P: gas revs the engine, the car stays locked
     if (input.up) throttle = 1;
     brake = Math.abs(car.v) > 0.05 ? 1 : 0;

@@ -340,8 +340,8 @@ export function makeCockpit(player, M, box, eye) {
     render(renderer, scene) {
       turn++;
       // On Low graphics, throttle mirror refreshes in half to keep phones fast
-      if (!highQuality && turn % 2 === 1 && !shown.startsWith("R:")) return;
-      const list = [mirrors[turn % 4]];
+      if (!highQuality && turn % (shown.startsWith("R:") ? 2 : 6) !== 0) return;
+      const list = [mirrors[(highQuality ? turn : Math.floor(turn / (shown.startsWith("R:") ? 2 : 6))) % 4]];
       if (shown.startsWith("R:") && turn % 2 === 0) list.push(park);
       const prevShadow = renderer.shadowMap.autoUpdate;
       renderer.shadowMap.autoUpdate = false;

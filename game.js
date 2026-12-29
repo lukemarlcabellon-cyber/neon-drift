@@ -19,6 +19,7 @@ import {
 
 // ---------- DOM ----------
 import { heightAt, slopeAt, applyHills, enableHills } from "./hills.js";
+import { mergeStatic, makeAutoScale, makeTilt } from "./mobile.js";
 import { addDistrict, makeCuller, drawMinimap } from "./district.js";
 import { G, inGarage, garageSurface } from "./garage.js";
 import { setCarLevel } from "./hills.js";
@@ -570,13 +571,14 @@ const haloMats = [0x5ef2ff, 0xb388ff].map((color) => new THREE.MeshBasicMaterial
   color, transparent: true, opacity: 0.2, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false,
 }));
 let highGfx = !isTouch;
+const autoScale = makeAutoScale(() => resize());
 try {
   const saved = localStorage.getItem("neondrift_gfx");
   if (saved) highGfx = saved === "high";
 } catch (e) { /* ignore */ }
 
 function applyGraphics() {
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, highGfx ? (isTouch ? 1.75 : 2) : 1.25));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, highGfx ? (isTouch ? 1.75 : 2) : isTouch ? autoScale.value : 1.25));
   renderer.shadowMap.enabled = highGfx;
   sun.castShadow = highGfx;
   scene.environment = highGfx ? gfx.skyTex : null;
@@ -821,6 +823,7 @@ function loadWorld(wd) {
   worldGroup = buildWorldScene(wd);
   applyHills(worldGroup);
   if (wd.kind === "roam") addDistrict(worldGroup, wd, M);
+  if (isTouch) mergeStatic(worldGroup, new Set(targetFx ? [targetFx.fill, targetFx.pm] : []));
   cull = makeCuller(worldGroup);
   scene.add(worldGroup);
   drivingFx.clear();
@@ -1213,6 +1216,7 @@ function isUnlocked(i) {
 // ---------- Game state ----------
 const input = { up: false, down: false, left: false, right: false, hand: false, launch: false };
 const car = makeCar();
+const pressedAt = {};
 let state = "menu"; // menu | levels | playing | paused | complete
 let mode = "challenge"; // roam | challenge
 let levelIndex = 0;
@@ -1515,7 +1519,10 @@ function update(dt) {
   game.hitCooldown = Math.max(0, game.hitCooldown - dt);
   game.sparkCooldown = Math.max(0, (game.sparkCooldown || 0) - dt);
 
-  input.axis = view.mouse ? mouseAxis : 0;
+  input.axis = tilt.on ? tilt.axis : view.mouse ? mouseAxis : 0;
+  for (const [key, amt] of [["up", "gasAmt"], ["down", "brakeAmt"]]) { // touch pedals build up while held
+    input[amt] = pressedAt[key] ? Math.min(1, 0.25 + (performance.now() - pressedAt[key]) / 1600) : 1;
+  }
   stepCar(car, input, dt);
   const hit = resolveCollisions(car, world);
   if (hit) {
@@ -1791,7 +1798,7 @@ function updateVisuals(dt, now) {
   if (signal && car.steer * signal > 0.2) signalArmed = true;
   if (signalArmed && Math.abs(car.steer) < 0.04) { signal = 0; signalArmed = false; }
   gaugeAcc += dt;
-  if (gaugeAcc >= 0.03) {
+  if (gaugeAcc >= (isTouch ? 0.09 : 0.03)) {
     gaugeAcc = 0;
     drawGauges(dashCtx, gd);
     dashTex.needsUpdate = true;
@@ -1818,6 +1825,7 @@ let last = performance.now();
 let clockT = 0;
 
 function frame(now) {
+  if (isTouch && !highGfx) autoScale.tick(now);
   const dt = Math.min((now - last) / 1000, 0.05);
   last = now;
   clockT += dt;
@@ -1863,6 +1871,7 @@ window.addEventListener("keydown", (e) => {
   const k = e.key.toLowerCase();
   if (k === "arrowleft" || k === "arrowright" || k === "arrowup" || k === "arrowdown" || k === " ") e.preventDefault();
   sound.wake();
+  pressedAt.up = pressedAt.down = 0; // keyboard pedals work as before
   if (k === "w" || k === "arrowup") input.up = true;
   if (k === "s" || k === "arrowdown") input.down = true;
   if (k === "a" || k === "arrowleft") input.left = true;
@@ -1911,6 +1920,7 @@ document.querySelectorAll(".tbtn[data-key]").forEach((btn) => {
     e.preventDefault();
     sound.wake();
     input[key] = true;
+    pressedAt[key] = performance.now();
     btn.classList.add("active");
     if (btn.setPointerCapture && e.pointerId != null) {
       try { btn.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
@@ -1919,6 +1929,7 @@ document.querySelectorAll(".tbtn[data-key]").forEach((btn) => {
   const off = (e) => {
     if (e) e.preventDefault();
     input[key] = false;
+    pressedAt[key] = 0;
     btn.classList.remove("active");
   };
   btn.addEventListener("pointerdown", on);
@@ -2011,7 +2022,7 @@ function resize() {
   const wrap = canvas.parentElement;
   const w = wrap.clientWidth, h = wrap.clientHeight;
   if (!w || !h) return;
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, highGfx ? (isTouch ? 1.75 : 2) : 1.25));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, highGfx ? (isTouch ? 1.75 : 2) : isTouch ? autoScale.value : 1.25));
   renderer.setSize(w, h, false);
   roadReflector.setSize(w, h);
   camera.aspect = w / h;
@@ -2080,3 +2091,16 @@ document.getElementById("rotate-btn").addEventListener("click", async () => {
     await screen.orientation.lock("landscape");
   } catch (e) { /* not supported: the message stays until the phone is turned */ }
 });
+
+// Tilt steering (touch screens)
+const tilt = makeTilt();
+const tiltBtn = byId("tilt-btn");
+async function setTilt(on) {
+  const ok = await tilt.set(on);
+  tiltBtn.title = on && !ok ? "Motion access was blocked" : "Tilt steering";
+  if (on && !ok) { tiltBtn.textContent = "OFF"; setTimeout(() => { tiltBtn.textContent = "TILT"; }, 1500); }
+  tiltBtn.classList.toggle("active", ok);
+  tiltBtn.setAttribute("aria-pressed", String(ok));
+  document.body.classList.toggle("tilting", ok);
+}
+tiltBtn.addEventListener("click", () => { tiltBtn.blur(); setTilt(!tilt.on); });

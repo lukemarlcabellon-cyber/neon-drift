@@ -462,3 +462,10 @@ body.touch #minimap { bottom: auto; top: 142px; width: 100px; height: 100px; }
   #rotate-btn { padding: 12px 22px; font: inherit; color: inherit; background: transparent;
     border: 2px solid #38e8ff; border-radius: 10px; }
 }
+
+/* Tilt steering */
+#tilt-btn { display: none; font-size: 9px; }
+body.touch #tilt-btn { display: grid; place-items: center; }
+#tilt-btn.active { border-color: #38e8ff; color: #38e8ff; }
+body.tilting .tc-steer { visibility: hidden; }
+@media (orientation: landscape) and (max-height: 560px) { body.touch .side-btns { grid-template-columns: repeat(6, 32px); } }
