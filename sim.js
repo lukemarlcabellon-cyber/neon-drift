@@ -653,10 +653,100 @@ export function buildLevel1() {
   return wd;
 }
 
+export function buildLevel2() {
+  // Back It In: reverse into a center bay flanked by parked cars.
+  const wd = makeWorld(72, 50);
+  wd.kind = "challenge";
+  wd.start = { x: 43, z: 28, h: Math.PI / 2 };
+  wd.lots.push({ x: 16, z: 8.5, w: 40, d: 34 });
+  wd.target = { x: 34, z: 10, w: 4.0, d: 5.8, open: "south" };
+  const cols = ["#ffb84d", "#ff5f7e", "#7dffb2", "#4fc3ff", "#b388ff", "#ff8a4c", "#e6e9f5"];
+  const centers = [];
+  for (let i = 0; i < 7; i++) centers.push(36 + (i - 3) * 4.4);
+  bayRow(wd, centers, 12.9, 4.0, 5.8, "south", 3, cols, false);
+  // Guiding barriers framing the aisle
+  barrier(wd, 20, 8.2, 32, 0.8, 1.1);
+  barrier(wd, 18, 35.5, 36, 0.8, 1.0);
+  building(wd, 2, 4, 12.5, 42, 13);
+  building(wd, 57.5, 4, 12.5, 42, 12);
+  building(wd, 20, 1.0, 32, 6.2, 10);
+  addBounds(wd);
+  return wd;
+}
+
+export function buildLevel3() {
+  // Tight Turn: swing around a center island into a narrow forward side bay.
+  const wd = makeWorld(78, 52);
+  wd.kind = "challenge";
+  wd.start = { x: 19, z: 40, h: Math.PI / 2 };
+  wd.lots.push({ x: 12, z: 7, w: 54, d: 38 });
+  wd.target = { x: 54, z: 9.5, w: 4.2, d: 6.0, open: "south" };
+  const cols = ["#4fc3ff", "#ff8a4c", "#b388ff", "#7dffb2", "#ff5f7e", "#ffb84d"];
+  const centers = [];
+  for (let i = 0; i < 6; i++) centers.push(38 + i * 4.5);
+  bayRow(wd, centers, 12.5, 4.2, 6.0, "south", 4, cols, false);
+  // Opposite parked row leaving a tight turning lane
+  bayRow(wd, [24, 28.5, 33], 37, 4.0, 5.8, "north", null, cols.slice(1), false);
+  // Center divider forcing a clean wide arc before entering
+  barrier(wd, 34, 24, 16, 1.2, 1.1);
+  barrier(wd, 14, 7.6, 50, 0.8, 1.1);
+  building(wd, 1, 4, 10, 44, 14);
+  building(wd, 67, 4, 10, 44, 11);
+  building(wd, 16, 1.0, 46, 5.5, 9);
+  addBounds(wd);
+  return wd;
+}
+
+export function buildLevel4() {
+  // Parallel Park: classic curb-side slot between two parked cars.
+  const wd = makeWorld(74, 44);
+  wd.kind = "challenge";
+  wd.start = { x: 24, z: 22, h: Math.PI / 2 };
+  wd.lots.push({ x: 12, z: 10, w: 50, d: 26 });
+  wd.target = { x: 38.2, z: 11.4, w: 6.4, d: 3.1, open: "south" };
+  // Curb-side parallel row (gap between cars at x=31 and x=49 gives ~6.8m clear length)
+  const cols = ["#ff5f7e", "#4fc3ff", "#ffb84d", "#7dffb2", "#b388ff"];
+  bayRow(wd, [22, 31.2, 41.4, 51.6], 12.95, 3.1, 6.4, "south", 2, cols, true);
+  // Cars parked across the narrow street to test steering lock
+  bayRow(wd, [25, 35, 45, 55], 31, 3.1, 6.2, "north", null, cols.slice(2).concat(cols), true);
+  barrier(wd, 14, 10.1, 46, 0.7, 1.0);
+  building(wd, 1, 4, 10, 36, 12);
+  building(wd, 63, 4, 10, 36, 14);
+  building(wd, 14, 1.2, 46, 7.6, 10);
+  addBounds(wd);
+  return wd;
+}
+
+export function buildLevel5() {
+  // Full Lot: crowded lot with a chicane barrier and a reverse corner side bay.
+  const wd = makeWorld(84, 58);
+  wd.kind = "challenge";
+  wd.start = { x: 18, z: 46, h: Math.PI / 2 };
+  wd.lots.push({ x: 12, z: 8, w: 60, d: 42 });
+  wd.target = { x: 64.5, z: 10.5, w: 4.1, d: 6.0, open: "south" };
+  const cols = ["#7dffb2", "#ff5f7e", "#b388ff", "#ffb84d", "#4fc3ff", "#ff8a4c", "#e6e9f5"];
+  const topCenters = [];
+  for (let i = 0; i < 8; i++) topCenters.push(35 + i * 4.5);
+  bayRow(wd, topCenters, 13.5, 4.1, 6.0, "south", 7, cols, false);
+  // Lower occupied bays leaving a narrow aisle
+  const botCenters = [];
+  for (let i = 0; i < 7; i++) botCenters.push(30 + i * 4.5);
+  bayRow(wd, botCenters, 41, 4.0, 5.8, "north", 2, cols.slice(1).concat(cols), false);
+  // Chicane barriers inside the lot
+  barrier(wd, 22, 24.5, 16, 1.0, 1.1);
+  barrier(wd, 46, 29.5, 18, 1.0, 1.1);
+  barrier(wd, 14, 8.6, 56, 0.8, 1.1);
+  building(wd, 1, 4, 10, 50, 15);
+  building(wd, 73, 4, 10, 50, 13);
+  building(wd, 16, 1.0, 52, 6.4, 11);
+  addBounds(wd);
+  return wd;
+}
+
 export const CHALLENGES = [
   { name: "First Bay", tag: "Forward parking", par: 12, build: buildLevel1, ready: true },
-  { name: "Back It In", tag: "Reverse parking", par: 15, build: null, ready: false },
-  { name: "Tight Turn", tag: "Forward side bay", par: 20, build: null, ready: false },
-  { name: "Parallel Park", tag: "Parallel parking", par: 35, build: null, ready: false },
-  { name: "Full Lot", tag: "Reverse side bay", par: 30, build: null, ready: false },
+  { name: "Back It In", tag: "Reverse parking", par: 15, build: buildLevel2, ready: true },
+  { name: "Tight Turn", tag: "Forward side bay", par: 20, build: buildLevel3, ready: true },
+  { name: "Parallel Park", tag: "Parallel parking", par: 35, build: buildLevel4, ready: true },
+  { name: "Full Lot", tag: "Reverse side bay", par: 30, build: buildLevel5, ready: true },
 ];

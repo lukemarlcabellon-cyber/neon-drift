@@ -582,30 +582,30 @@ function getCarGeos() {
     bevelThickness: 0.14,
     bevelSize: 0.06,
     bevelOffset: -0.025,
-    bevelSegments: 8,
-    curveSegments: 14,
+    bevelSegments: 5,
+    curveSegments: 10,
     steps: 1,
   });
   lowerBody.translate(0, 0, -0.80);
   lowerBody.rotateY(-Math.PI / 2);
   lowerBody.computeVertexNormals();
 
-  // 2. Rounded glass cabin greenhouse (tapered inward with generous smooth bevel)
+  // 2. Honda Civic EG6 hatchback greenhouse: long flat roofline & steep rear hatch glass
   const glassShape = new THREE.Shape();
-  glassShape.moveTo(-1.88, 0.92);
-  glassShape.lineTo(-1.54, 1.36);
-  glassShape.quadraticCurveTo(-1.42, 1.45, -1.05, 1.45);
-  glassShape.lineTo(-0.30, 1.45);
-  glassShape.quadraticCurveTo(0.10, 1.43, 0.92, 0.89);
-  glassShape.lineTo(-1.88, 0.92);
+  glassShape.moveTo(-1.98, 0.92);
+  glassShape.lineTo(-1.74, 1.39);
+  glassShape.quadraticCurveTo(-1.66, 1.46, -1.36, 1.46);
+  glassShape.lineTo(-0.28, 1.45);
+  glassShape.quadraticCurveTo(0.12, 1.42, 0.92, 0.89);
+  glassShape.lineTo(-1.98, 0.92);
 
   const cabinGlass = new THREE.ExtrudeGeometry(glassShape, {
     depth: 1.28,
     bevelEnabled: true,
     bevelThickness: 0.10,
     bevelSize: 0.015,
-    bevelSegments: 4,
-    curveSegments: 14,
+    bevelSegments: 3,
+    curveSegments: 10,
     steps: 1,
   });
   cabinGlass.translate(0, 0, -0.64);
@@ -816,13 +816,15 @@ export function buildRoundedCarMesh({
   for (const fx of [-0.36, -0.12, 0.12, 0.36]) {
     addBox(g, 0.025, 0.14, 0.18, fx, 0.28, -2.09, mats.carDarkTrim); // diffuser fins
   }
-  for (const s of [1, -1]) {
-    const ex = new THREE.Mesh(geos.exhaustGeo, mats.carChrome);
-    ex.position.set(s * 0.54, 0.27, -2.12);
-    g.add(ex);
-  }
-  // Subtle rear trunk spoiler lip
-  addBox(g, 1.34, 0.045, 0.24, 0, 1.45, -1.62, mats.carDarkTrim, 0.12);
+  // Classic EG6 single right-side stainless cannon muffler
+  const ex = new THREE.Mesh(geos.exhaustGeo, mats.carChrome);
+  ex.position.set(-0.56, 0.26, -2.13);
+  g.add(ex);
+  // Iconic EG6 rear hatch wing / duckbill spoiler at the top of the glass
+  addBox(g, 1.38, 0.055, 0.26, 0, 1.48, -1.78, bm, 0.16);
+  addBox(g, 1.38, 0.025, 0.10, 0, 1.505, -1.89, mats.carDarkTrim, 0.18);
+  // Lower bumper air intake slot (EG6 signature wide mouth)
+  addBox(g, 1.26, 0.11, 0.05, 0, 0.30, 2.12, mats.carGrille);
 
   // Upper cabin greenhouse + roof + pillars + exterior mirrors (hidden from inside when in FP cockpit)
   // Shown only in first person, where the solid body would hide the wheel.
@@ -893,8 +895,9 @@ export function buildRoundedCarMesh({
     addBox(g, 0.18, 0.036, 0.045, s * 0.48, 0.758, -2.19, revMat, 0, s * 0.08, 0);
     addBox(g, 0.095, 0.075, 0.05, s * 0.77, 0.815, -2.17, indMat, 0, s * 0.28, 0);
   }
-  // Full-width cyber tail light bar & high-mount 3rd brake light
-  addBox(g, 0.76, 0.034, 0.04, 0, 0.825, -2.185, tailMat);
+  // EG6 rear center black garnish & license plate recess (no cyber light bar)
+  addBox(g, 0.70, 0.11, 0.035, 0, 0.79, -2.165, mats.carDarkTrim);
+  addBox(g, 0.36, 0.09, 0.038, 0, 0.50, -2.14, mats.carChrome); // plate outline
   if (isPlayer) {
     addBox(cabinGroup, 0.42, 0.022, 0.03, 0, 1.38, -1.24, tailMat);
   }

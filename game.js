@@ -944,10 +944,13 @@ const sound = (() => {
       const amp = cyl[n % 4] * (0.9 + Math.random() * 0.2);
       for (let i = 0; i < fire * 3; i++) {
         const x = i / rate;
-        const thump = Math.sin(2 * Math.PI * 95 * x) * Math.exp(-x * 160);
-        const bark = Math.sin(2 * Math.PI * 240 * x) * Math.exp(-x * 320) * 0.6;
-        const crack = (Math.random() * 2 - 1) * Math.exp(-x * 650) * 0.35;
-        d[(n * fire + i) % d.length] += amp * (thump + bark + crack);
+        // Bright inline-4 Honda B16/D16 harmonic signature: crisp 2nd/3rd/4th overtones & stainless exhaust rasp
+        const thump = Math.sin(2 * Math.PI * 122 * x) * Math.exp(-x * 185) * 0.85;
+        const bark = Math.sin(2 * Math.PI * 315 * x) * Math.exp(-x * 290) * 0.65;
+        const rasp = Math.sin(2 * Math.PI * 560 * x) * Math.exp(-x * 390) * 0.42;
+        const zing = Math.sin(2 * Math.PI * 820 * x) * Math.exp(-x * 520) * 0.22;
+        const crack = (Math.random() * 2 - 1) * Math.exp(-x * 520) * 0.32;
+        d[(n * fire + i) % d.length] += amp * (thump + bark + rasp + zing + crack);
       }
     }
     let peak = 0;
@@ -1109,19 +1112,21 @@ const sound = (() => {
     const thr = active ? Math.min(1, Math.max(0, throttle)) : 0;
     for (const { o } of oscs) o.playbackRate.setTargetAtTime(Math.max(0.2, rpm / LOOP_RPM), t, 0.018);
 
-    // Tone opens with revs and throttle. Drive rises with throttle = rougher note.
-    engTone.frequency.setTargetAtTime(260 + ratio * 1500 + thr * 900, t, 0.05);
-    engDrive.gain.setTargetAtTime(0.7 + thr * 0.9 + ratio * 0.2, t, 0.05);
-    exhFilt.frequency.setTargetAtTime(140 + ratio * 320 + thr * 260, t, 0.06);
+    // VTEC crossover: sharp high-cam tone opening above ~4,800 RPM under throttle
+    const vtec = active && thr > 0.25 ? Math.min(1, Math.max(0, (rpm - 4700) / 550)) : 0;
+    // Bright Civic midrange tone + VTEC high-lift cam jump
+    engTone.frequency.setTargetAtTime(340 + ratio * 1950 + thr * 1050 + vtec * 1350, t, 0.04);
+    engDrive.gain.setTargetAtTime(0.75 + thr * 0.95 + ratio * 0.25 + vtec * 0.55, t, 0.04);
+    exhFilt.frequency.setTargetAtTime(180 + ratio * 460 + thr * 320 + vtec * 380, t, 0.05);
     const overrun = active && thr < 0.05 && rpm > 2200; // coasting in gear or revs falling
-    exhGain.gain.setTargetAtTime(active ? 0.05 + ratio * 0.07 + thr * 0.1 + (overrun ? 0.05 : 0) : 0, t, 0.06);
-    // Occasional crackle on the overrun.
-    if (overrun && rpm > 3000 && t - lastPop > 0.25 && Math.random() < 0.05) {
+    exhGain.gain.setTargetAtTime(active ? 0.055 + ratio * 0.085 + thr * 0.11 + vtec * 0.04 + (overrun ? 0.055 : 0) : 0, t, 0.05);
+    // Crisp stainless overrun pop/burble on throttle lift
+    if (overrun && rpm > 3000 && t - lastPop > 0.22 && Math.random() < 0.06) {
       lastPop = t;
-      pop(t + 0.02, 0.05 + Math.random() * 0.07);
+      pop(t + 0.02, 0.05 + Math.random() * 0.08);
     }
-    intakeFilt.frequency.setTargetAtTime(700 + ratio * 1600 + thr * 500, t, 0.05);
-    intakeGain.gain.setTargetAtTime(active ? thr * (0.05 + ratio * 0.1) : 0, t, 0.06);
+    intakeFilt.frequency.setTargetAtTime(900 + ratio * 2100 + thr * 650 + vtec * 950, t, 0.04);
+    intakeGain.gain.setTargetAtTime(active ? thr * (0.06 + ratio * 0.12 + vtec * 0.09) : 0, t, 0.05);
 
     // Uneven idle lope: strong when slow, almost gone at high RPM.
     const idle = active ? 1 - ratio : 0;
@@ -1425,7 +1430,7 @@ function showLevels() {
   showOverlay(`
     <p class="eyebrow">Parking challenges</p>
     <h1>Choose a level</h1>
-    <p class="ov-text">Park fully inside the glowing bay and stop the car. Level 1 is ready now. Levels 2 to 5 come next.</p>
+    <p class="ov-text">Park fully inside the glowing bay and stop the car. Clear a level to unlock the next.</p>
     <div class="level-list">${list}</div>
     <div class="btn-stack">
       <button class="btn btn-ghost" type="button" data-action="menu">Back to menu</button>
