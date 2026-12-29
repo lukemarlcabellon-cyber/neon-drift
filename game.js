@@ -1216,7 +1216,6 @@ function isUnlocked(i) {
 // ---------- Game state ----------
 const input = { up: false, down: false, left: false, right: false, hand: false, launch: false };
 const car = makeCar();
-const pressedAt = {};
 let state = "menu"; // menu | levels | playing | paused | complete
 let mode = "challenge"; // roam | challenge
 let levelIndex = 0;
@@ -1303,6 +1302,7 @@ function toggleLaunch() {
 
 function clearInput() {
   input.left = input.right = input.up = input.down = input.hand = false;
+  document.querySelectorAll(".pedal").forEach((p) => p.style.setProperty("--fill", "0%"));
   look.back = false;
   look.id = null;
   look.yaw = look.pitch = 0;
@@ -1520,9 +1520,6 @@ function update(dt) {
   game.sparkCooldown = Math.max(0, (game.sparkCooldown || 0) - dt);
 
   input.axis = tilt.on ? tilt.axis : view.mouse ? mouseAxis : 0;
-  for (const [key, amt] of [["up", "gasAmt"], ["down", "brakeAmt"]]) { // touch pedals build up while held
-    input[amt] = pressedAt[key] ? Math.min(1, 0.25 + (performance.now() - pressedAt[key]) / 1600) : 1;
-  }
   stepCar(car, input, dt);
   const hit = resolveCollisions(car, world);
   if (hit) {
@@ -1871,7 +1868,7 @@ window.addEventListener("keydown", (e) => {
   const k = e.key.toLowerCase();
   if (k === "arrowleft" || k === "arrowright" || k === "arrowup" || k === "arrowdown" || k === " ") e.preventDefault();
   sound.wake();
-  pressedAt.up = pressedAt.down = 0; // keyboard pedals work as before
+  input.gasAmt = input.brakeAmt = 1; // keys are full pedal
   if (k === "w" || k === "arrowup") input.up = true;
   if (k === "s" || k === "arrowdown") input.down = true;
   if (k === "a" || k === "arrowleft") input.left = true;
@@ -1914,13 +1911,12 @@ window.addEventListener("keyup", (e) => {
 window.addEventListener("blur", clearInput);
 
 // Touch buttons: steering, gas, brake, handbrake
-document.querySelectorAll(".tbtn[data-key]").forEach((btn) => {
+document.querySelectorAll(".tbtn[data-key]:not(.pedal)").forEach((btn) => {
   const key = btn.dataset.key;
   const on = (e) => {
     e.preventDefault();
     sound.wake();
     input[key] = true;
-    pressedAt[key] = performance.now();
     btn.classList.add("active");
     if (btn.setPointerCapture && e.pointerId != null) {
       try { btn.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
@@ -1929,13 +1925,40 @@ document.querySelectorAll(".tbtn[data-key]").forEach((btn) => {
   const off = (e) => {
     if (e) e.preventDefault();
     input[key] = false;
-    pressedAt[key] = 0;
     btn.classList.remove("active");
   };
   btn.addEventListener("pointerdown", on);
   btn.addEventListener("pointerup", off);
   btn.addEventListener("pointercancel", off);
   btn.addEventListener("lostpointercapture", off);
+  btn.addEventListener("contextmenu", (e) => e.preventDefault());
+});
+
+// Lever pedals: the higher the finger, the harder the press. Slide to adjust.
+document.querySelectorAll(".pedal").forEach((btn) => {
+  const key = btn.dataset.key, amt = key === "up" ? "gasAmt" : "brakeAmt";
+  let id = null;
+  const press = (e) => {
+    const r = btn.getBoundingClientRect();
+    input[amt] = Math.max(0.1, Math.min(1, (r.bottom - e.clientY) / (r.height * 0.85)));
+    input[key] = true;
+    btn.style.setProperty("--fill", `${Math.round(input[amt] * 100)}%`);
+  };
+  const release = (e) => {
+    if (e.pointerId !== id) return;
+    id = null;
+    input[key] = false;
+    btn.style.setProperty("--fill", "0%");
+  };
+  btn.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    sound.wake();
+    id = e.pointerId;
+    try { btn.setPointerCapture(id); } catch (err) { /* ignore */ }
+    press(e);
+  });
+  btn.addEventListener("pointermove", (e) => { if (e.pointerId === id) press(e); });
+  for (const ev of ["pointerup", "pointercancel", "lostpointercapture"]) btn.addEventListener(ev, release);
   btn.addEventListener("contextmenu", (e) => e.preventDefault());
 });
 

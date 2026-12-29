@@ -469,3 +469,12 @@ body.touch #tilt-btn { display: grid; place-items: center; }
 #tilt-btn.active { border-color: #38e8ff; color: #38e8ff; }
 body.tilting .tc-steer { visibility: hidden; }
 @media (orientation: landscape) and (max-height: 560px) { body.touch .side-btns { grid-template-columns: repeat(6, 32px); } }
+
+/* Lever pedals */
+.tc-pedals { flex-direction: row !important; align-items: flex-end !important; gap: 14px; }
+.tc-pedals .tc-row:first-child { flex-direction: column; gap: 6px; }
+.tc-pedals .tc-row:last-child { align-items: flex-end; gap: 14px; }
+.tbtn.pedal { --fill: 0%; width: 64px; height: 150px; border-radius: 18px; display: flex; align-items: flex-end;
+  justify-content: center; padding: 0 0 10px; touch-action: none; transform: none !important; }
+.tbtn.pedal-brake { height: 130px; background: linear-gradient(to top, rgba(255,77,109,.6) var(--fill), rgba(8,10,22,.55) var(--fill)); }
+.tbtn.pedal-gas { background: linear-gradient(to top, rgba(125,255,178,.55) var(--fill), rgba(8,10,22,.55) var(--fill)); }

@@ -119,11 +119,11 @@ export function stepCar(car, input, dt) {
     if (input.up) throttle = input.gasAmt ?? 1;
     if (input.down) brake = input.brakeAmt ?? 1;
   } else if (park) { // P: gas revs the engine, the car stays locked
-    if (input.up) throttle = 1;
+    if (input.up) throttle = input.gasAmt ?? 1;
     brake = Math.abs(car.v) > 0.05 ? 1 : 0;
   } else { // N: gas revs the engine, S brakes
-    if (input.up) throttle = 1;
-    if (input.down) brake = 1;
+    if (input.up) throttle = input.gasAmt ?? 1;
+    if (input.down) brake = input.brakeAmt ?? 1;
   }
   const neutral = !fwd && !rev && !park;
   const freeRev = !fwd && !rev; // N and P rev the engine with no drive
