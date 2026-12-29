@@ -1641,7 +1641,7 @@ function updateCamera(dt) {
   const vx = Math.sin(clockT * 131) * vib, vy = Math.sin(clockT * 157) * vib * 0.7, vz = Math.cos(clockT * 113) * vib;
 
   if (camMode === "fp") {
-    camera.fov = (camera.aspect < 1 ? 82 : 70) + view.fov + Math.min(8, Math.abs(car.v) * 0.2);
+    camera.fov = (camera.aspect < 1 ? 82 : 70) + view.fov;
     camera.up.set(0, 1, 0);
     if (look.id === null) { // ease back to the road after a drag
       look.yaw *= Math.exp(-5 * dt);
@@ -1679,7 +1679,7 @@ function updateCamera(dt) {
   }
   orbit.yaw = Math.atan2(Math.sin(orbit.yaw), Math.cos(orbit.yaw));
 
-  camera.fov = 62 + Math.min(14, Math.abs(car.v) * 0.34); // wider when fast, to feel the speed
+  camera.fov = 62;
   camera.up.set(0, 1, 0);
   const gy = carGround().y;
   _target.set(wp.x, gy + 1.3, wp.z);

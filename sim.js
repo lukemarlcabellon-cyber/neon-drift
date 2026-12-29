@@ -130,7 +130,7 @@ export function stepCar(car, input, dt) {
   if (input.hand) { brake = 0; if (!neutral && !park) throttle = 0; }
 
   // Pedals build up gradually and release quickly, so a short tap is gentle.
-  car.gas = moveToward(car.gas, throttle, (throttle ? (freeRev ? 8 : 3) : 6) * dt);
+  car.gas = moveToward(car.gas, throttle, (throttle ? (freeRev ? 8 : 1.8) : 6) * dt);
   car.brakeAmt = moveToward(car.brakeAmt, brake, (brake ? 3 : 8) * dt);
   throttle = (input.hand && !neutral && !park) || (brake && !neutral) ? 0 : car.gas;
 
@@ -236,13 +236,13 @@ export function stepCar(car, input, dt) {
   // Drive force. Launch control adds a short, strong boost from a stop.
   let a = 0;
   if (throttle > 0 && top > 0 && ratio < 0.999 && !hold) {
-    const base = fwd ? 9.5 : 4.2;
-    const boost = car.launchRun ? 1.6 : 1;
-    a = (fwd ? 1 : -1) * throttle * base * boost * torqueCurve(car.rpm) * (1 - 0.35 * ratio * ratio * ratio);
+    const base = fwd ? 8 : 4.2;
+    const boost = car.launchRun ? 1.15 : 1;
+    a = (fwd ? 1 : -1) * throttle * base * boost * torqueCurve(car.rpm) * (1 - 0.5 * ratio * ratio * ratio);
     if (fwd) {
       // Taller gears multiply torque less, and lug when the revs are too low.
-      a *= [1, 0.8, 0.66, 0.56, 0.48][car.gearIdx - 1];
-      if (car.gearIdx > 2) a *= car.launchRun ? 1 : 0.3 + 0.7 * clamp01((car.rpm - 1400) / 3000);
+      a *= [1, 0.74, 0.56, 0.46, 0.4][car.gearIdx - 1];
+      if (car.gearIdx > 2) a *= car.launchRun ? 1 : 0.15 + 0.85 * clamp01((car.rpm - 1400) / 3000);
     }
   }
   if (car.shiftBlip > 0 && !car.launchRun) a *= 0.45; // brief torque dip while shifting
