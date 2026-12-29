@@ -111,13 +111,13 @@ export function fly(car, ground, dt) {
   if (!air && !car.wait && falling && Math.abs(car.v) > 12) {
     // Take off only for a real jump: a quarter second ahead the car would clear the road.
     const T = 0.25, ahead = ground.y + (car.climb || 0) * T - 4.905 * T * T;
-    if (ahead - heightAt(car.x - HALF + vx * T) > 0.08) air = car.air = { y: ground.y, vy: Math.max(0, car.climb || 0) * 1.2, t: 0 };
+    if (ahead - heightAt(car.x - HALF + vx * T) > 0.08) air = car.air = { y: ground.y, vy: Math.max(0, car.climb || 0), t: 0 };
   }
   if (air) {
     air.y += air.vy * dt - 4.905 * dt * dt;
     air.vy -= 9.81 * dt;
     air.t += dt;
-    if (air.t > 0.2 && air.y <= ground.y && air.vy < climb) {
+    if (air.t > 0.05 && air.y <= ground.y && air.vy < climb) {
       landed = climb - air.vy;
       car.air = null;
       car.wait = 0.35;

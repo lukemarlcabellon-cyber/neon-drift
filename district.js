@@ -14,37 +14,45 @@ export function addDistrict(g, wd, M) {
     g.add(m);
     return m;
   };
-  // Strip along the winding road; a and b are [offset from centre line, height]
+  // Single combined BufferGeometry per strip along the winding road
   const ribbon = (a, b, mat, x0 = WIND.x0, x1 = WIND.x1, step = 2) => {
+    const verts = [];
     for (let x = x0; x < x1; x += step) {
       const end = step > 2 ? x + 2 : Math.min(x1, x + 2);
-      const p = [[x, a], [end, a], [end, b], [x, a], [end, b], [x, b]]
-        .flatMap(([px, [off, y]]) => [px + ox, heightAt(px + ox) + y, windZ(px) + off + oz]);
-      const geo = new THREE.BufferGeometry();
-      geo.setAttribute("position", new THREE.Float32BufferAttribute(p, 3));
-      geo.computeVertexNormals();
-      add(geo, mat, 0, 0, 0).receiveShadow = true;
+      for (const [px, [off, y]] of [[x, a], [end, a], [end, b], [x, a], [end, b], [x, b]]) {
+        verts.push(px + ox, heightAt(px + ox) + y, windZ(px) + off + oz);
+      }
     }
+    if (!verts.length) return;
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.Float32BufferAttribute(verts, 3));
+    geo.computeVertexNormals();
+    add(geo, mat, 0, 0, 0).receiveShadow = true;
   };
   const road = std(0x15161f), rail = std(0xaab4c8), cyan = basic(0x5ef2ff), white = basic(0xdfe6ff);
+  const postGeo = new THREE.BoxGeometry(0.14, 0.8, 0.14);
+  const poleGeo = new THREE.CylinderGeometry(0.08, 0.1, 4.5, 8);
+  const lampGeo = new THREE.SphereGeometry(0.24, 10, 8);
+  const leafGeo = new THREE.ConeGeometry(1.6, 4.5, 8);
+  const trunkGeo = new THREE.CylinderGeometry(0.2, 0.2, 0.8, 6);
   ribbon([-WIND.hw, 0.03], [WIND.hw, 0.03], road);
   ribbon([-0.09, 0.045], [0.09, 0.045], white, WIND.x0, WIND.x1, 4); // dashes
   for (const s of [-1, 1]) {
     ribbon([s * (WIND.hw - 0.35), 0.045], [s * (WIND.hw - 0.15), 0.045], cyan);
     ribbon([s * WIND.hw, 0.45], [s * WIND.hw, 0.8], rail, WIND.x0 + 6, WIND.x1); // guardrail
     for (let x = WIND.x0 + 6; x < WIND.x1; x += 4) {
-      add(new THREE.BoxGeometry(0.14, 0.8, 0.14), rail, x + ox, heightAt(x + ox) + 0.4, windZ(x) + s * WIND.hw + oz);
+      add(postGeo, rail, x + ox, heightAt(x + ox) + 0.4, windZ(x) + s * WIND.hw + oz);
     }
   }
   const pole = std(0x2a2d40), lamp = basic(0xfff0c0), leaf = std(0x1f4d46);
   const ground = (x, z) => [x + ox, heightAt(x + ox), z + oz];
   for (let i = 0, x = 205; x < WIND.x1 - 5; x += 14, i++) {
     const [px, y, pz] = ground(x, windZ(x) + (i % 2 ? 1 : -1) * (WIND.hw + 1));
-    add(new THREE.CylinderGeometry(0.08, 0.1, 4.5, 8), pole, px, y + 2.25, pz);
-    add(new THREE.SphereGeometry(0.24, 10, 8), lamp, px, y + 4.6, pz);
+    add(poleGeo, pole, px, y + 2.25, pz);
+    add(lampGeo, lamp, px, y + 4.6, pz);
     const [tx, ty, tz] = ground(x + 7, windZ(x + 7) + (i % 2 ? -1 : 1) * (WIND.hw + 5));
-    add(new THREE.ConeGeometry(1.6, 4.5, 8), leaf, tx, ty + 2.6, tz);
-    add(new THREE.CylinderGeometry(0.2, 0.2, 0.8, 6), pole, tx, ty + 0.4, tz);
+    add(leafGeo, leaf, tx, ty + 2.6, tz);
+    add(trunkGeo, pole, tx, ty + 0.4, tz);
   }
   const sign = (x, z, text, color) => {
     const c = document.createElement("canvas");

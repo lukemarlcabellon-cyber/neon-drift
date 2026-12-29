@@ -829,7 +829,7 @@ function loadWorld(wd) {
   worldGroup = buildWorldScene(wd);
   applyHills(worldGroup);
   if (wd.kind === "roam") addDistrict(worldGroup, wd, M);
-  if (isTouch) mergeStatic(worldGroup, new Set(targetFx ? [targetFx.fill, targetFx.pm] : []));
+  mergeStatic(worldGroup, new Set(targetFx ? [targetFx.fill, targetFx.pm] : []));
   cull = makeCuller(worldGroup);
   scene.add(worldGroup);
   drivingFx.clear();
@@ -1661,15 +1661,16 @@ function updateCamera(dt) {
   const vx = Math.sin(clockT * 131) * vib, vy = Math.sin(clockT * 157) * vib * 0.7, vz = Math.cos(clockT * 113) * vib;
 
   if (camMode === "fp") {
-    camera.fov = (camera.aspect < 1 ? 82 : 70) + view.fov;
+    const targetFov = (camera.aspect < 1 ? 82 : 70) + view.fov;
+    if (camera.fov !== targetFov) { camera.fov = targetFov; camera.updateProjectionMatrix(); }
     camera.up.set(0, 1, 0);
     if (look.id === null) { // ease back to the road after a drag
       look.yaw *= Math.exp(-5 * dt);
       look.pitch *= Math.exp(-5 * dt);
     }
     const ex = look.back ? 0.02 : 0.38, ey = 1.34 + view.seat / 100, ez = look.back ? -0.35 : -0.28;
-    const sh = 0; // no shake in first person
-    const slope = carGround().sx;
+    const gNow = carGround();
+    const slope = world && world.kind === "roam" && !inGarage(car.x, car.z) ? car.tilt ?? gNow.sx : gNow.sx;
     const body = new THREE.Quaternion().setFromEuler(new THREE.Euler(
       -Math.atan(slope * Math.sin(car.h)), car.h, Math.atan(slope * Math.cos(car.h)), "YXZ"));
     // The driver rides on the springs with the cabin, so the road tips and leans.
@@ -1678,11 +1679,10 @@ function updateCamera(dt) {
     camera.position.applyQuaternion(body);
     body.multiply(sprung.quaternion);
     camera.position.x += wp.x;
-    camera.position.y += carGround().y;
+    camera.position.y += gNow.y;
     camera.position.z += wp.z;
     camera.quaternion.setFromEuler(new THREE.Euler(
       look.back ? -0.08 : look.pitch - 0.085, Math.PI + (look.back ? Math.PI : look.yaw), 0, "YXZ")).premultiply(body);
-    camera.updateProjectionMatrix();
     snapCam = false;
     return;
   }
@@ -1699,7 +1699,7 @@ function updateCamera(dt) {
   }
   orbit.yaw = Math.atan2(Math.sin(orbit.yaw), Math.cos(orbit.yaw));
 
-  camera.fov = 62;
+  if (camera.fov !== 62) { camera.fov = 62; camera.updateProjectionMatrix(); }
   camera.up.set(0, 1, 0);
   const gy = carGround().y;
   _target.set(wp.x, gy + 1.3, wp.z);
@@ -1722,7 +1722,6 @@ function updateCamera(dt) {
   const fwdLook = Math.max(0, Math.cos(orbit.yaw)) * 2.4;
   _tmp.set(wp.x + fx * fwdLook, gy + (camera.aspect < 1 ? 0.2 : 1.1), wp.z + fz * fwdLook);
   camera.lookAt(_tmp);
-  camera.updateProjectionMatrix();
   snapCam = false;
 }
 
@@ -1765,14 +1764,15 @@ function updateLaunchHud() {
 
 function updateVisuals(dt, now) {
   const wp = worldPos();
+  const gNow = carGround();
   // Slight body shake that grows with RPM (a bit more during a launch run).
   const engVib = state === "playing" && camMode !== "fp" && !car.air ? 0.002 + 0.009 * (car.rpm / REDLINE) + (car.launchRun ? 0.006 : 0) : 0;
   player.group.position.set(
     wp.x + Math.sin(clockT * 117) * engVib * 0.6,
-    carGround().y + Math.sin(clockT * 143) * engVib,
+    gNow.y + Math.sin(clockT * 143) * engVib,
     wp.z + Math.cos(clockT * 109) * engVib * 0.6,
   );
-  const slope = world && world.kind === "roam" && !inGarage(car.x, car.z) ? car.tilt ?? carGround().sx : carGround().sx;
+  const slope = world && world.kind === "roam" && !inGarage(car.x, car.z) ? car.tilt ?? gNow.sx : gNow.sx;
   player.group.rotation.order = "YXZ";
   player.group.rotation.set(-Math.atan(slope * Math.sin(car.h)), car.h,
     Math.atan(slope * Math.cos(car.h)) + Math.sin(clockT * 121) * engVib * 0.12);
@@ -1838,19 +1838,27 @@ function updateVisuals(dt, now) {
 }
 
 // ---------- Main loop ----------
+const FIXED_DT = 1 / 60;
 let last = performance.now();
 let clockT = 0;
+let physAcc = 0;
 
 function frame(now) {
   if (isTouch && !highGfx) autoScale.tick(now);
-  const elapsed = Math.min((now - last) / 1000, 0.25);
+  const elapsed = Math.min((now - last) / 1000, 0.15);
   const dt = Math.min(elapsed, 0.05);
   last = now;
   clockT += dt;
 
-  // Slow frames take several physics steps, so the car never runs in slow motion.
-  for (let left = elapsed; left > 1e-4 && state === "playing"; left -= 0.05) {
-    update(Math.min(left, 0.05));
+  // Fixed 60 Hz physics accumulator for consistent jumps, suspension, and steering across refresh rates.
+  if (state === "playing") {
+    physAcc += elapsed;
+    while (physAcc >= FIXED_DT && state === "playing") {
+      update(FIXED_DT);
+      physAcc -= FIXED_DT;
+    }
+  } else {
+    physAcc = 0;
   }
   if (state === "playing" || state === "paused" || state === "complete") {
     if (state === "playing") updateCamera(dt);
@@ -1873,7 +1881,7 @@ function frame(now) {
   player.interior.visible = !!inCar; // its dark ceiling showed above the roof
   if (player.body) { player.body.visible = !inCar; player.hood.visible = !!inCar; }
   if (inCar) {
-    cockpit.update(car, player.wheelSpin.rotation.z);
+    cockpit.update(car, player.wheelSpin.rotation.z, dt);
     cockpit.render(renderer, scene);
   }
   if (highGfx) {

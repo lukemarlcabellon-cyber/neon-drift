@@ -328,8 +328,8 @@ export function makeCockpit(player, M, box, eye) {
       footLight.visible = on;
       cabinLight.intensity = on ? 1.15 : 0.9;
     },
-    update(car, steerAngle) {
-      lever.rotation.x += (LEVER[car.gear] - lever.rotation.x) * 0.25;
+    update(car, steerAngle, dt = 1 / 60) {
+      lever.rotation.x += (LEVER[car.gear] - lever.rotation.x) * (1 - Math.exp(-dt * 16));
       for (const [gName, pm] of Object.entries(gearPips)) {
         pm.color.setHex(car.gear === gName ? 0x5ef2ff : 0x2e3352);
       }
