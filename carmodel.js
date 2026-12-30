@@ -8,7 +8,7 @@ export const MODELS = {
   civic: {
     file: "honda_civic_sir-ii_eg_93.glb", bytes: 645716, yaw: Math.PI, length: 4.2, halfWidth: 0.88,
     paint: "Material_25", wheel: ["Material_56", "Material_47", "Material_48"],
-    head: [0.6, 0.64], tail: [0.66, 0.79], rev: [0.46, 0.79], ind: [0.78, 0.62, 0.8, 0.79],
+    head: [0.54, 0.64], tail: [0.66, 0.79], rev: [0.46, 0.79], ind: [0.78, 0.62, 0.8, 0.79],
     matTune: {
       Material_25: { metalness: 0.38, roughness: 0.22, transparent: false, depthWrite: true, alphaTest: 0, side: THREE.FrontSide },
       Material_31: { transparent: true, opacity: 0.45, roughness: 0.08, metalness: 0.1, depthWrite: false },
@@ -31,7 +31,8 @@ export const MODELS = {
   innova: {
     file: "2017_toyota_innova.glb", bytes: 2969816, yaw: 0, length: 4.75, halfWidth: 0.93,
     paint: "Skin", spin: /^(FL|FR|RL|RR)\d*_\d+$/,
-    head: [0.66, 0.85], tail: [0.7, 1.1], rev: [0.54, 1.1], ind: [0.78, 0.85, 0.74, 1.25],
+    head: [0.66, 0.85], tail: [0.7, 1.18], rev: [0.54, 1.1], ind: [0.78, 0.85, 0.74, 1.25],
+    darkGlass: { y0: 1.06, y1: 1.66, zb0: -2.14, zb1: -1.86, zf0: 1.1, zf1: 0.46, w0: 0.78, w1: 0.66 },
     matTune: {
       Skin: { metalness: 0.35, roughness: 0.24 },
     },
@@ -217,16 +218,47 @@ export function prepare(src, cfg, player) {
     mat.polygonOffsetUnits = -1;
     body.add(new THREE.Mesh(geo, mat));
   };
-  const head = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.7, 1.65, 1.45) });
+  const head = new THREE.MeshBasicMaterial({
+    color: new THREE.Color(1.2, 1.15, 0.98),
+    transparent: true, opacity: 0.42, blending: THREE.AdditiveBlending, depthWrite: false,
+  });
+  const tail = new THREE.MeshBasicMaterial({
+    color: new THREE.Color(1, 0.08, 0.06),
+    transparent: true, opacity: 0.45, blending: THREE.AdditiveBlending, depthWrite: false,
+  });
   for (const s of [1, -1]) { // +x is the car's left
     const ind = s > 0 ? player.indLeftMat : player.indRightMat;
-    lamp(s * cfg.head[0], cfg.head[1], 1, 0.3, 0.09, head);
-    lamp(s * cfg.tail[0], cfg.tail[1], -1, 0.22, 0.1, player.tailMat);
+    lamp(s * cfg.head[0], cfg.head[1], 1, 0.28, 0.085, head);
+    lamp(s * cfg.tail[0], cfg.tail[1], -1, 0.2, 0.085, tail);
     lamp(s * cfg.rev[0], cfg.rev[1], -1, 0.11, 0.07, player.revMat);
     lamp(s * cfg.ind[0], cfg.ind[1], 1, 0.08, 0.06, ind);
     lamp(s * cfg.ind[2], cfg.ind[3], -1, 0.07, 0.09, ind);
   }
-  return { root, body, wheels, interior, parts: list, paint, head, hl: cfg.length / 2, hw: cfg.halfWidth };
+  // Optional glossy dark window shell tucked inside pillars (fills models missing glass meshes, e.g. Innova).
+  if (cfg.darkGlass) {
+    const g = cfg.darkGlass;
+    const verts = new Float32Array([
+      -g.w0, g.y0, g.zb0,  g.w0, g.y0, g.zb0,  g.w0, g.y0, g.zf0, -g.w0, g.y0, g.zf0, // bottom ring (0..3)
+      -g.w1, g.y1, g.zb1,  g.w1, g.y1, g.zb1,  g.w1, g.y1, g.zf1, -g.w1, g.y1, g.zf1, // top ring (4..7)
+    ]);
+    const idx = [
+      2, 3, 7, 2, 7, 6, // front windshield
+      0, 1, 5, 0, 5, 4, // rear window
+      1, 2, 6, 1, 6, 5, // +x side windows
+      3, 0, 4, 3, 4, 7, // -x side windows
+    ];
+    const gGeo = new THREE.BufferGeometry();
+    gGeo.setAttribute("position", new THREE.BufferAttribute(verts, 3));
+    gGeo.setIndex(idx);
+    gGeo.computeVertexNormals();
+    const gMat = new THREE.MeshStandardMaterial({
+      color: 0x0b0e14, metalness: 0.25, roughness: 0.08, side: THREE.DoubleSide,
+    });
+    const glassShell = new THREE.Mesh(gGeo, gMat);
+    glassShell.castShadow = false;
+    body.add(glassShell);
+  }
+  return { root, body, wheels, interior, parts: list, paint, head, tail, hl: cfg.length / 2, hw: cfg.halfWidth };
 }
 
 const PAINTS = ["#c8102e", "#e6ecf5", "#1b1d24", "#8b93a3", "#1f5fd0", "#ffb000", "#1f9d63", "#5ef2ff"];
