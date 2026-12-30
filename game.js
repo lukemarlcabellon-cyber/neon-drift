@@ -6,6 +6,7 @@ import {
   stepCar, resolveCollisions, queryObstacles, penetration, carInsideBay, makeRoamWorld, CHALLENGES,
 } from "./sim.js";
 import { makeCockpit } from "./cockpit.js";
+import { MODELS, loadCar, makePicker } from "./carmodel.js";
 import {
   KEY_ACTIONS, LAYOUT_ITEMS, formatKey, actionLabel,
   loadKeys, saveKeys, rebindKey, resetKeys, matchActionKey,
@@ -2553,6 +2554,7 @@ function frame(now) {
   }
   for (const [vid, vg] of Object.entries(variantGroups)) vg.visible = vid === activeId && !inCar;
   player.interior.visible = !!inCar;
+  syncModel(inCar);
   if (inCar) {
     cockpit.update(car, player.wheelSpin.rotation.z, dt);
     cockpit.render(renderer, scene);
@@ -2560,7 +2562,8 @@ function frame(now) {
   if (highGfx && roadReflector.mesh.visible && shadowTick % 3 === 1) {
     roadReflector.render(renderer, scene, camera, worldGroup, player);
   }
-  renderer.render(scene, camera);
+  if (picker?.open) picker.render(renderer);
+  else renderer.render(scene, camera);
   if (perfHud && !perfHud.classList.contains("hidden")) {
     perfFrames++;
     perfMsSum += performance.now() - fStart;
@@ -2949,6 +2952,84 @@ for (const [id, s] of [["sig-l", -1], ["sig-r", 1]]) {
 }
 byId("full-btn").addEventListener("click", (e) => { e.currentTarget.blur(); toggleFullscreen(); });
 if (!document.documentElement.requestFullscreen) byId("full-btn").classList.add("hidden");
+// ---------- GLB car bodies, paint and car selection ----------
+const BASE_SIZE = { hw: CAR.hw, hl: CAR.hl };
+let glb = null, glbId = null;
+// Own paint material, so painting the player never recolors parked or traffic cars.
+const sharedPaint = player.body.material, ownPaint = sharedPaint.clone();
+for (const root of civicBodyParts) root.traverse((o) => { if (o.material === sharedPaint) o.material = ownPaint; });
+const paintOf = (id) => {
+  try { const p = localStorage.getItem(`neondrift_paint_${id}`); if (p) return p; } catch (e) { /* ignore */ }
+  return `#${getVehicle(id).defaultColor.toString(16).padStart(6, "0")}`;
+};
+function paintCar() {
+  const col = paintOf(car.vehicleId);
+  ownPaint.color.set(col);
+  variantMats[car.vehicleId]?.color.set(col);
+  glb?.paint?.color.set(col);
+}
+function setPaint(id, col) {
+  try { localStorage.setItem(`neondrift_paint_${id}`, col); } catch (e) { /* ignore */ }
+  paintCar();
+}
+const loadBox = document.createElement("div");
+loadBox.className = "car-load";
+loadBox.hidden = true;
+loadBox.innerHTML = '<span></span><progress max="1" value="0"></progress>';
+canvas.parentElement.appendChild(loadBox);
+function useModel(id) {
+  if (glb) { sprung.remove(glb.body); player.group.remove(glb.wheels); }
+  glb = null; glbId = id;
+  loadBox.hidden = true;
+  if (!MODELS[id]) return;
+  const name = getVehicle(id).short, text = loadBox.firstChild, bar = loadBox.lastChild;
+  text.textContent = `Loading ${name}`; bar.hidden = false; bar.value = 0; loadBox.hidden = false;
+  loadCar(id, player, (f) => { bar.value = f; }).then((m) => {
+    if (glbId !== id || glb) return;
+    glb = m; loadBox.hidden = true;
+    sprung.add(m.body); player.group.add(m.wheels);
+    paintCar(); picker?.refresh();
+  }).catch((err) => {
+    console.warn(err);
+    if (glbId !== id) return;
+    text.textContent = `${name} model did not load. Showing the simple car.`; bar.hidden = true;
+    setTimeout(() => { if (glbId === id && !glb) loadBox.hidden = true; }, 4000);
+  });
+}
+function syncModel(inCar) {
+  Object.assign(CAR, glb ? { hw: glb.hw, hl: glb.hl } : BASE_SIZE);
+  for (const w of wheelSet) w.visible = !glb;
+  if (!glb) return;
+  for (const part of civicBodyParts) part.visible = !!inCar && part === player.hood;
+  glb.body.visible = !inCar;
+  for (const w of glb.parts) {
+    w.roll.rotation.x = (player.wheelAngle * 0.33) / w.r;
+    w.pivot.rotation.y = w.front ? -car.steer : 0;
+    w.pivot.position.y = w.y - droop;
+    w.pivot.visible = !inCar;
+  }
+}
+let picker = null, resumeAfterPick = false;
+function previewCar() {
+  const g = new THREE.Group();
+  if (glb) {
+    g.add(glb.body.clone(), glb.wheels.clone());
+    g.traverse((o) => { o.visible = true; });
+  }
+  else {
+    const body = variantGroups[car.vehicleId];
+    for (const part of body ? [body] : civicBodyParts) {
+      if (part === player.hood || part.isLight) continue;
+      const c = part.clone(); c.visible = true; g.add(c);
+    }
+    for (const w of wheelSet) { const c = w.clone(); c.visible = true; g.add(c); }
+  }
+  g.traverse((o) => { if (o.isLight) o.visible = false; });
+  g.visible = true;
+  for (const o of g.children) o.visible = true;
+  return g;
+}
+
 function applyVehicle(id) {
   const spec = getVehicle(id);
   car.vehicleId = spec.id;
@@ -2961,6 +3042,8 @@ function applyVehicle(id) {
   const cb = byId("car-btn");
   if (cb) { cb.textContent = spec.short; cb.title = `${spec.name} (${spec.fuel.toUpperCase()}) · Press V to switch`; }
   try { localStorage.setItem("neondrift_car", spec.id); } catch (e) { /* ignore */ }
+  if (glbId !== spec.id || (!glb && MODELS[spec.id])) useModel(spec.id);
+  paintCar();
 }
 function cycleVehicle() {
   const idx = VEHICLE_ORDER.indexOf(car.vehicleId || "civic");
@@ -2973,7 +3056,15 @@ try {
 } catch (e) { applyVehicle("civic"); }
 byId("car-btn").addEventListener("click", (e) => {
   e.currentTarget.blur();
-  cycleVehicle();
+  resumeAfterPick = state === "playing";
+  if (resumeAfterPick) pauseGame();
+  picker.show();
+});
+picker = makePicker({
+  wrap: canvas.parentElement, specs: Object.fromEntries(VEHICLE_ORDER.map((v) => [v, getVehicle(v)])),
+  order: VEHICLE_ORDER, current: () => car.vehicleId, choose: applyVehicle, paintOf, setPaint,
+  preview: previewCar, env: scene.environment,
+  onClose: () => { if (resumeAfterPick) resumeGame(); },
 });
 byId("tod-btn").addEventListener("click", (e) => {
   e.currentTarget.blur();
