@@ -12,9 +12,11 @@ export const MODELS = {
     matTune: {
       Material_25: { metalness: 0.38, roughness: 0.22, transparent: false, depthWrite: true, alphaTest: 0, side: THREE.FrontSide },
       Material_31: { transparent: true, opacity: 0.45, roughness: 0.08, metalness: 0.1, depthWrite: false },
-      Material_56: { side: THREE.FrontSide },
-      Material_47: { side: THREE.FrontSide },
-      Material_48: { side: THREE.FrontSide },
+      Material_34: { color: new THREE.Color(0x16181e), roughness: 0.72, metalness: 0.05 }, // hide red factory pillar/jamb trim
+      Material_35: { color: new THREE.Color(0x16181e), roughness: 0.72, metalness: 0.05 }, // hide red factory mirror triangle/rocker
+      Material_56: { side: THREE.DoubleSide },
+      Material_47: { side: THREE.DoubleSide },
+      Material_48: { side: THREE.DoubleSide },
     },
   },
   vios: {
