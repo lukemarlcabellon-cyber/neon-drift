@@ -1138,7 +1138,7 @@ body.editing-layout .pedal.manual-only-preview::after {
 }
 
 
-/* ---------- Tall Analog Clutch Pedal + 35%-65% Bite Zone ---------- */
+/* ---------- Tall Analog Clutch Pedal ---------- */
 .tbtn.pedal.pedal-clutch {
   position: relative;
   width: 64px;
@@ -1146,18 +1146,7 @@ body.editing-layout .pedal.manual-only-preview::after {
   overflow: hidden;
   background: linear-gradient(to top, rgba(179, 136, 255, 0.72) var(--fill), rgba(10, 12, 26, 0.65) var(--fill));
 }
-.tbtn.pedal.pedal-clutch::before {
-  content: "";
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 35%;
-  height: 30%;
-  background: rgba(255, 191, 71, 0.18);
-  border-top: 1.5px dashed rgba(255, 191, 71, 0.85);
-  border-bottom: 1.5px dashed rgba(255, 191, 71, 0.85);
-  pointer-events: none;
-}
+
 
 /* ---------- Edit Layout Mode: Show ALL Controls + Clear Labels ---------- */
 body.editing-layout .touch-controls [data-layout-id],
@@ -1187,3 +1176,16 @@ body.editing-layout #clutch-pedal {
   display: flex !important;
   visibility: visible !important;
 }
+
+/* ---------- Draggable gear lever ---------- */
+.hs-grid { touch-action: none; cursor: grab; }
+.hs-grid .hs-btn { pointer-events: none; }
+.hs-knob {
+  position: absolute; z-index: 3; width: 40px; height: 40px; margin: -20px 0 0 -20px;
+  border-radius: 50%; pointer-events: none;
+  background: radial-gradient(circle at 35% 28%, #f4f7ff, #8b93ab 38%, #232838 80%);
+  border: 2px solid var(--accent); box-shadow: 0 6px 12px rgba(0,0,0,0.6);
+  display: grid; place-items: center; color: #fff; text-shadow: 0 1px 3px #000;
+  font: 900 0.8rem "Orbitron", sans-serif; transition: left 0.08s, top 0.08s;
+}
+.hs-knob.dragging { transition: none; }

@@ -453,10 +453,14 @@ export function stepCar(car, input, dt) {
       car.shudder = Math.max(car.shudder, 0.35 + 0.25 * (0.5 + 0.5 * Math.sin(car.t * 36)));
     }
     // High-RPM clutch dump: sudden release with high revs causes wheelspin burst + jolt!
-    if (clutchDropRate > 1.15 && engage > 0.35 && car.rpm > vIdle + 1800) {
+    // Only when pulling away with plenty of gas, and only once per clutch press,
+    // so a normal gear change never flings the car forward.
+    if (engage < 0.05) car.dumped = false;
+    if (!car.dumped && lowSpeed && throttle > 0.5 && clutchDropRate > 1.15 && engage > 0.35 && car.rpm > vIdle + 1800) {
+      car.dumped = true;
       car.wheelSpin = Math.max(car.wheelSpin || 0, 0.85);
       car.jerkEvent = Math.max(car.jerkEvent || 0, 0.65);
-      car.v += (fwd ? 1 : -1) * 0.9;
+      car.v += (fwd ? 1 : -1) * 0.5;
     }
     const dumping = (clutchDropRate > 1.25 && analogTarget < 0.25 && engage > 0.45 && throttle < 0.2) ||
                     (car.clutch < 0.25 && Math.abs(car.v) < 0.9 && throttle < 0.08 && !input.up);

@@ -350,6 +350,14 @@ function syncManualShifter() {
     b.classList.toggle("active", isAct);
     b.setAttribute("aria-checked", isAct ? "true" : "false");
   }
+  // The lever rests in the current gear unless a finger is moving it.
+  const knob = byId("hs-knob");
+  const at = hsBtns.find((b) => b.dataset.slot === slot);
+  if (knob && at && at.offsetWidth && !knob.classList.contains("dragging")) {
+    knob.style.left = `${at.offsetLeft + at.offsetWidth / 2}px`;
+    knob.style.top = `${at.offsetTop + at.offsetHeight / 2}px`;
+    knob.textContent = slot;
+  }
 }
 function syncAutoShifter() {
   if (!autoShifter) return;
@@ -2870,19 +2878,67 @@ if (antiStallBtn) {
     syncUi();
   });
 }
-hsBtns.forEach((btn) => {
-  const act = (e) => {
-    e.preventDefault();
-    sound.wake();
-    const slot = btn.dataset.slot;
-    const res = selectHPattern(car, slot, input.clutch);
-    if (!res.ok && (res.reason === "grind" || res.reason === "speed")) { sound.grind(); flashGrind(); }
-    else if (res.overRev) { game.shake = Math.max(game.shake, 0.18); sus.pitch.v += 0.35; }
-    syncUi();
-  };
-  btn.addEventListener("pointerdown", act);
-  btn.addEventListener("contextmenu", (e) => e.preventDefault());
+// Gear lever: drag the knob through the H gate and let go in a gear.
+const hsKnob = byId("hs-knob");
+const hsGrid = hsKnob.parentElement;
+let leverPtr = null;
+
+function slotPos(slot) {
+  const b = hsBtns.find((x) => x.dataset.slot === slot);
+  return { x: b.offsetLeft + b.offsetWidth / 2, y: b.offsetTop + b.offsetHeight / 2 };
+}
+function placeKnob(p, label) {
+  hsKnob.style.left = `${p.x}px`;
+  hsKnob.style.top = `${p.y}px`;
+  if (label) hsKnob.textContent = label;
+}
+// Keep the lever on the neutral rail or inside one of the gear columns.
+function gatePoint(e) {
+  const r = hsGrid.getBoundingClientRect();
+  const k = r.width / hsGrid.offsetWidth || 1;
+  const px = (e.clientX - r.left) / k, py = (e.clientY - r.top) / k;
+  const n = slotPos("N");
+  const columns = [["1", "2"], ["3", "4"], ["5", "6"], [null, "R"]].map(([up, down]) => {
+    const d = slotPos(down);
+    return { x: d.x, top: up ? slotPos(up).y : n.y, bottom: d.y };
+  });
+  if (Math.abs(py - n.y) < 16) return { x: Math.max(columns[0].x, Math.min(columns[3].x, px)), y: n.y };
+  const col = columns.reduce((best, c) => (Math.abs(c.x - px) < Math.abs(best.x - px) ? c : best));
+  return { x: col.x, y: Math.max(col.top, Math.min(col.bottom, py)) };
+}
+function nearestSlot(p) {
+  if (Math.abs(p.y - slotPos("N").y) < 16) return "N";
+  const dist = (s) => Math.hypot(slotPos(s).x - p.x, slotPos(s).y - p.y);
+  return ["1", "2", "3", "4", "5", "6", "R"].reduce((a, b) => (dist(b) < dist(a) ? b : a));
+}
+function engageSlot(slot) {
+  const res = selectHPattern(car, slot, input.clutch);
+  if (!res.ok && (res.reason === "grind" || res.reason === "speed")) { sound.grind(); flashGrind(); }
+  else if (res.overRev) { game.shake = Math.max(game.shake, 0.18); sus.pitch.v += 0.35; }
+  syncUi();
+}
+hsGrid.addEventListener("pointerdown", (e) => {
+  if (editingLayout || leverPtr !== null) return;
+  e.preventDefault();
+  sound.wake();
+  leverPtr = e.pointerId;
+  hsKnob.classList.add("dragging");
+  try { hsGrid.setPointerCapture(leverPtr); } catch (err) { /* ignore */ }
+  placeKnob(gatePoint(e));
 });
+hsGrid.addEventListener("pointermove", (e) => {
+  if (e.pointerId === leverPtr) placeKnob(gatePoint(e));
+});
+for (const ev of ["pointerup", "pointercancel", "lostpointercapture"]) {
+  hsGrid.addEventListener(ev, (e) => {
+    if (e.pointerId !== leverPtr) return;
+    leverPtr = null;
+    hsKnob.classList.remove("dragging");
+    if (ev === "pointerup") engageSlot(nearestSlot(gatePoint(e)));
+    else syncUi();
+  });
+}
+hsGrid.addEventListener("contextmenu", (e) => e.preventDefault());
 
 function syncMuteBtn() {
   muteBtn.classList.toggle("muted", sound.isMuted());
