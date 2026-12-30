@@ -84,7 +84,7 @@ function flashIgnDenied() {
 function syncIgnBtn() {
   if (!ignBtn) return;
   const inGame = state === "playing" || state === "paused" || state === "complete";
-  ignBtn.classList.toggle("hidden", !inGame);
+  ignBtn.classList.toggle("hidden", !inGame && !editingLayout);
   ignBtn.classList.toggle("stalled", !!car.stalled);
   ignBtn.classList.toggle("cranking", (car.cranking || 0) > 0);
   ignBtn.classList.toggle("on", car.engineOn !== false && !car.stalled && (car.cranking || 0) <= 0);
@@ -176,8 +176,9 @@ function applyLayout(layoutObj = activeLayout) {
   document.querySelectorAll("[data-layout-id]").forEach((el) => {
     const id = el.dataset.layoutId;
     const e = layoutObj[id] || { dx: 0, dy: 0, scale: 1, opacity: 1 };
-    const baseTx = el.dataset.baseTransform || "";
-    el.style.transform = `${baseTx} translate(${e.dx}px, ${e.dy}px) scale(${e.scale})`.trim();
+    // Separate properties keep each control's own CSS transform (its default position).
+    el.style.translate = `${e.dx}px ${e.dy}px`;
+    el.style.scale = String(e.scale);
     el.style.opacity = String(e.opacity);
   });
 }
@@ -274,10 +275,9 @@ function enterLayoutEditor() {
   document.querySelectorAll(".side-btns .icon-btn").forEach((b) => {
     if (b.classList.contains("hidden")) { b.dataset.wasHidden = "1"; b.classList.remove("hidden"); }
   });
-  if (autoShifter) autoShifter.classList.remove("hidden");
-  if (hShifter) hShifter.classList.remove("hidden");
   if (layoutGrid) layoutGrid.classList.remove("hidden");
   if (layoutToolbar) layoutToolbar.classList.remove("hidden");
+  syncAutoShifter();
   applyLayout(layoutDraft);
   selectLayoutItem("gas");
   checkLayoutOverlaps();
@@ -327,9 +327,9 @@ function updateKeyHint() {
 }
 function syncManualShifter() {
   const isClutch = car.trans === "clutch";
-  const show = state === "playing" && (mode === "roam" || mode === "challenge") && isClutch;
+  const show = editingLayout ? isClutch : state === "playing" && (mode === "roam" || mode === "challenge") && isClutch;
   if (hShifter) hShifter.classList.toggle("hidden", !show);
-  if (clutchPedal) clutchPedal.classList.toggle("hidden", !isClutch);
+  if (clutchPedal) clutchPedal.classList.toggle("hidden", !isClutch && !editingLayout);
   syncIgnBtn();
   syncDrvBtn();
   if (antiStallBtn) {
@@ -354,7 +354,7 @@ function syncManualShifter() {
 function syncAutoShifter() {
   if (!autoShifter) return;
   const isClutch = car.trans === "clutch";
-  const show = state === "playing" && (mode === "roam" || mode === "challenge") && !isClutch;
+  const show = editingLayout ? !isClutch : state === "playing" && (mode === "roam" || mode === "challenge") && !isClutch;
   autoShifter.classList.toggle("hidden", !show);
   syncManualShifter();
   updateKeyHint();
@@ -3090,6 +3090,14 @@ if (ltOpacity) ltOpacity.addEventListener("input", () => {
   layoutDraft[selectedLayoutId].opacity = Number(ltOpacity.value) / 100;
   applyLayout(layoutDraft);
 });
+
+// In the editor, tapping a button only selects it and never runs its action.
+window.addEventListener("click", (e) => {
+  if (editingLayout && e.target.closest && e.target.closest(".side-btns")) {
+    e.stopPropagation();
+    e.preventDefault();
+  }
+}, true);
 
 // Drag every [data-layout-id] element when in Edit Layout mode
 document.querySelectorAll("[data-layout-id]").forEach((el) => {

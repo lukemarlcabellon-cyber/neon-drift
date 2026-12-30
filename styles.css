@@ -475,7 +475,7 @@ body.tilting .tc-steer { visibility: hidden; }
 .tc-pedals .tc-row:first-child { flex-direction: column; gap: 6px; }
 .tc-pedals .tc-row:last-child { align-items: flex-end; gap: 14px; }
 .tbtn.pedal { --fill: 0%; width: 64px; height: 150px; border-radius: 18px; display: flex; align-items: flex-end;
-  justify-content: center; padding: 0 0 10px; touch-action: none; transform: none !important; }
+  justify-content: center; padding: 0 0 10px; touch-action: none; }
 .tbtn.pedal-brake { height: 130px; background: linear-gradient(to top, rgba(255,77,109,.6) var(--fill), rgba(8,10,22,.55) var(--fill)); }
 .tbtn.pedal-gas { background: linear-gradient(to top, rgba(125,255,178,.55) var(--fill), rgba(8,10,22,.55) var(--fill)); }
 
@@ -1079,8 +1079,7 @@ body.editing-layout .overlay {
 }
 body.editing-layout .touch-controls,
 body.pc.editing-layout .touch-controls,
-body.editing-layout .game-wrap .touch-controls,
-body.editing-layout .game-wrap .side-btns {
+body.editing-layout .game-wrap .touch-controls {
   display: flex !important;
   visibility: visible !important;
 }
@@ -1161,10 +1160,11 @@ body.editing-layout .pedal.manual-only-preview::after {
 }
 
 /* ---------- Edit Layout Mode: Show ALL Controls + Clear Labels ---------- */
-body.editing-layout [data-layout-id] {
+body.editing-layout .touch-controls [data-layout-id],
+body.editing-layout .side-btns [data-layout-id] {
   position: relative;
-  opacity: 1;
 }
+body.editing-layout .side-btns [data-layout-id]::before { display: none; }
 body.editing-layout [data-layout-id]::before {
   content: attr(data-edit-label);
   position: absolute;
@@ -1182,15 +1182,6 @@ body.editing-layout [data-layout-id]::before {
   white-space: nowrap;
   pointer-events: none;
   z-index: 40;
-}
-body.editing-layout #auto-shifter,
-body.editing-layout #h-shifter {
-  display: flex !important;
-  visibility: visible !important;
-}
-body.editing-layout #h-shifter {
-  /* Offset left of auto-shifter by default so both gear selectors are visible side-by-side in edit mode */
-  margin-right: 98px;
 }
 body.editing-layout #clutch-pedal {
   display: flex !important;

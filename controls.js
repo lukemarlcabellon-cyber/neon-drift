@@ -41,7 +41,21 @@ export const LAYOUT_ITEMS = [
   { id: "shiftRow",    label: "Q / E Shifts" },
   { id: "autoShifter", label: "Auto Shifter" },
   { id: "hShifter",    label: "H-Pattern Shifter" },
-  { id: "sideBtns",    label: "Side Buttons" },
+  { id: "pause-btn", label: "Pause Button" },
+  { id: "cam-btn", label: "Camera Button" },
+  { id: "lc-btn", label: "Launch Control Button" },
+  { id: "trans-btn", label: "Gearbox Button" },
+  { id: "ign-btn", label: "Engine Button" },
+  { id: "drv-btn", label: "Wheel Drive Button" },
+  { id: "antistall-btn", label: "Anti-Stall Button" },
+  { id: "mute-btn", label: "Sound Button" },
+  { id: "sig-l", label: "Left Signal Button" },
+  { id: "sig-r", label: "Right Signal Button" },
+  { id: "full-btn", label: "Fullscreen Button" },
+  { id: "tilt-btn", label: "Tilt Button" },
+  { id: "car-btn", label: "Car Button" },
+  { id: "tod-btn", label: "Day/Night Button" },
+  { id: "gfx-btn", label: "Graphics Button" },
 ];
 
 export function formatKey(k) {
