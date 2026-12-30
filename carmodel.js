@@ -14,9 +14,9 @@ export const MODELS = {
       Material_31: { transparent: true, opacity: 0.45, roughness: 0.08, metalness: 0.1, depthWrite: false },
       Material_34: { color: new THREE.Color(0x16181e), roughness: 0.72, metalness: 0.05 }, // hide red factory pillar/jamb trim
       Material_35: { color: new THREE.Color(0x16181e), roughness: 0.72, metalness: 0.05 }, // hide red factory mirror triangle/rocker
-      Material_56: { side: THREE.DoubleSide },
-      Material_47: { side: THREE.DoubleSide },
-      Material_48: { side: THREE.DoubleSide },
+      Material_56: { color: new THREE.Color(0x3a3e48), metalness: 0.04, roughness: 0.85, side: THREE.DoubleSide }, // matte rubber (was metalness:1)
+      Material_47: { metalness: 0.6, roughness: 0.3, side: THREE.DoubleSide }, // EG6 alloy blades
+      Material_48: { metalness: 0.72, roughness: 0.28, side: THREE.DoubleSide }, // hub metal
     },
   },
   vios: {
@@ -174,6 +174,7 @@ export function prepare(src, cfg, player) {
     const b = new THREE.Box3();
     for (const o of parts) b.union(new THREE.Box3().setFromObject(o, true));
     const pivot = new THREE.Group(), roll = new THREE.Group();
+    pivot.rotation.order = "YXZ";
     b.getCenter(pivot.position);
     pivot.add(roll);
     pivot.updateMatrixWorld(true);

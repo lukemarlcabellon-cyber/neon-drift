@@ -829,7 +829,7 @@ for (const vg of Object.values(variantGroups)) { vg.visible = false; sprung.add(
 const spring = () => ({ x: 0, v: 0 });
 const wheelRest = new Map([...wheelSet].map((w) => [w, w.position.y]));
 let droop = 0;
-const sus = { pitch: spring(), roll: spring(), heave: spring(), t: 0, v: 0, h: 0, grade: 0 };
+const sus = { pitch: spring(), roll: spring(), heave: spring(), t: 0, v: 0, h: 0, grade: 0, wasAir: false };
 function stepSpring(s, target, dt, k = 110, damp = 8) {
   s.v += (k * (target - s.x) - damp * s.v) * dt;
   s.x += s.v * dt;
@@ -841,17 +841,24 @@ function updateSuspension() {
   const clip = (n) => Math.max(-11, Math.min(11, n));
   const accel = clip((car.v - sus.v) / dt);
   const side = clip(car.v * Math.atan2(Math.sin(car.h - sus.h), Math.cos(car.h - sus.h)) / dt);
-  // Crests, dips and collisions bounce the body.
-  if (!car.air) sus.heave.v += Math.max(-0.55, Math.min(0.55, -((car.grade || 0) - sus.grade) * car.v * (vs.k < 90 ? 0.8 : 0.6)));
+  // Crests, dips, weighted landings and collisions bounce the body.
+  const isAir = !!car.air;
+  if (sus.wasAir && !isAir) {
+    const thump = Math.min(2.2, 0.7 + Math.abs(car.v) * 0.04);
+    sus.heave.v -= thump;
+    game.shake = Math.max(game.shake, Math.min(0.55, thump * 0.22));
+  }
+  if (!isAir) sus.heave.v += Math.max(-0.55, Math.min(0.55, -((car.grade || 0) - sus.grade) * car.v * (vs.k < 90 ? 0.8 : 0.6)));
   if (game.shake > 0.3) sus.heave.v += (Math.random() - 0.5) * game.shake * 0.25;
-  Object.assign(sus, { t: clockT, v: car.v, h: car.h, grade: car.grade || 0 });
+  Object.assign(sus, { t: clockT, v: car.v, h: car.h, grade: car.grade || 0, wasAir: isAir });
   for (let left = dt; left > 0; left -= 1 / 120) {
     const step = Math.min(left, 1 / 120);
     stepSpring(sus.pitch, -accel * vs.pitchMul, step, vs.k, vs.damp); // dive/squat tuned per vehicle weight
     stepSpring(sus.roll, side * vs.rollMul, step, vs.k, vs.damp);     // body roll tuned per vehicle height
-    stepSpring(sus.heave, car.air ? 0.08 : 0, step, vs.k, vs.damp);
+    stepSpring(sus.heave, isAir ? 0.08 : 0, step, vs.k, vs.damp);
   }
-  sprung.rotation.set(sus.pitch.x, 0, sus.roll.x);
+  const lim = (v) => Math.max(-0.095, Math.min(0.095, v));
+  sprung.rotation.set(lim(sus.pitch.x), 0, lim(sus.roll.x));
   sprung.position.y = vs.rideH + Math.max(-0.14, Math.min(0.11, sus.heave.x));
   // Wheels hang down in the air and come back up as the car lands.
   droop += ((car.air ? 0.1 : 0) - droop) * (1 - Math.exp(-dt * (car.air ? 7 : 25)));
