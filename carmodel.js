@@ -3,26 +3,48 @@ import * as THREE from "./vendor/three.module.min.js";
 import { mergeGeometries } from "./vendor/addons/BufferGeometryUtils.js";
 
 // Only cars listed here use a model; the rest keep the code-built body.
+// matTune tunes per-material finish without blindly forcing FrontSide everywhere.
 export const MODELS = {
   civic: {
     file: "honda_civic_sir-ii_eg_93.glb", bytes: 645716, yaw: Math.PI, length: 4.2, halfWidth: 0.88,
     paint: "Material_25", wheel: ["Material_56", "Material_47", "Material_48"],
     head: [0.6, 0.64], tail: [0.66, 0.79], rev: [0.46, 0.79], ind: [0.78, 0.62, 0.8, 0.79],
+    matTune: {
+      Material_25: { metalness: 0.38, roughness: 0.22, transparent: false, depthWrite: true, alphaTest: 0, side: THREE.FrontSide },
+      Material_31: { transparent: true, opacity: 0.45, roughness: 0.08, metalness: 0.1, depthWrite: false },
+      Material_56: { side: THREE.FrontSide },
+      Material_47: { side: THREE.FrontSide },
+      Material_48: { side: THREE.FrontSide },
+    },
   },
   vios: {
     file: "2007_toyota_vios_low_poly.glb", bytes: 3781200, yaw: 0, length: 4.4, halfWidth: 0.88,
     paint: "material_10", spin: /^(RIM|TYRE)_[LR][FR]/, hub: /^WHEEL_/,
+    interior: /^(interior|doorin|toy_yariss_08_cockpit_interior)/i,
     head: [0.62, 0.7], tail: [0.58, 0.92], rev: [0.42, 0.92], ind: [0.74, 0.68, 0.71, 0.92],
+    matTune: {
+      material_10: { metalness: 0.35, roughness: 0.24 },
+      chrome: { metalness: 0.92, roughness: 0.14 },
+      glass: { transparent: true, opacity: 0.42, roughness: 0.08, metalness: 0.1, depthWrite: false },
+    },
   },
   innova: {
     file: "2017_toyota_innova.glb", bytes: 2969816, yaw: 0, length: 4.75, halfWidth: 0.93,
     paint: "Skin", spin: /^(FL|FR|RL|RR)\d*_\d+$/,
+    interior: /^(cop_tablo|volang|noi_khung|thung_hang)/i,
     head: [0.66, 0.85], tail: [0.7, 1.1], rev: [0.54, 1.1], ind: [0.78, 0.85, 0.74, 1.25],
+    matTune: {
+      Skin: { metalness: 0.35, roughness: 0.24 },
+    },
   },
   hilux: {
     file: "toyota_hilux_low_poly.glb", bytes: 708856, yaw: Math.PI, length: 5.1, halfWidth: 0.95,
     paint: "Material_126", paintDark: true, spin: /^Cylinder0[2567]$/,
     head: [0.68, 0.95], tail: [0.75, 0.95], rev: [0.75, 0.82], ind: [0.78, 0.95, 0.75, 1.08],
+    matTune: {
+      Material_126: { metalness: 0.35, roughness: 0.24 },
+      "01_-_Default": { transparent: true, opacity: 0.48, roughness: 0.08, metalness: 0.1, depthWrite: false },
+    },
   },
 };
 const cache = new Map();
@@ -56,7 +78,7 @@ function mergeByMaterial(root) {
     const merged = mergeGeometries(geos);
     if (!merged) continue;
     const mesh = new THREE.Mesh(merged, meshes[0].material);
-    mesh.castShadow = true;
+    mesh.castShadow = !meshes[0].material.transparent;
     for (const o of meshes) o.removeFromParent();
     root.add(mesh);
   }
@@ -83,16 +105,29 @@ export function prepare(src, cfg, player) {
   fit.position.set(-c.x, -box.min.y, -c.z); // centred, tyres on the ground
   fit.updateMatrixWorld(true);
 
-  const wheelParts = [[], [], [], []], hubParts = [[], [], [], []];
+  const wheelParts = [[], [], [], []], hubParts = [[], [], [], []], interiorParts = [];
   const under = (o, re) => { for (; o && o !== fit; o = o.parent) if (re && re.test(o.name)) return true; return false; };
+  const matTune = cfg.matTune || {};
   let paint = null;
   fit.traverse((o) => {
     if (!o.isMesh) return;
     const m = o.material;
-    o.castShadow = true;
-    if (m.transparent && m.opacity > 0.9) { m.transparent = false; m.depthWrite = true; m.alphaTest = 0.3; }
+    if (!o.geometry.attributes.normal) o.geometry.computeVertexNormals();
+    if (m.transparent && m.opacity > 0.9 && m.name !== cfg.paint) {
+      m.transparent = false; m.depthWrite = true; m.alphaTest = 0.3;
+    }
+    const tune = matTune[m.name];
+    if (tune) Object.assign(m, tune);
     if (m.emissive) m.emissive.setHex(0); // lamps are driven by the game
     if (m.name === cfg.paint) paint = m;
+    const isInterior = !!cfg.interior && under(o, cfg.interior);
+    if (isInterior) {
+      o.castShadow = false;
+      o.userData.isInterior = true;
+      interiorParts.push(o);
+      return;
+    }
+    o.castShadow = !m.transparent;
     const spins = cfg.wheel ? cfg.wheel.includes(m.name) : under(o, cfg.spin);
     if (spins || under(o, cfg.hub)) {
       const p = new THREE.Box3().setFromObject(o, true).getCenter(new THREE.Vector3());
@@ -123,6 +158,9 @@ export function prepare(src, cfg, player) {
   }
 
   const root = new THREE.Group(), body = new THREE.Group(), wheels = new THREE.Group();
+  const interior = new THREE.Group();
+  interior.userData.isInterior = true;
+  interior.visible = false; // hidden in chase view & picker so it cannot clutter the exterior
   root.add(body, wheels);
   const list = wheelParts.map((parts, i) => {
     const b = new THREE.Box3();
@@ -136,21 +174,23 @@ export function prepare(src, cfg, player) {
     wheels.add(pivot);
     return { pivot, roll, front: i < 2, r: (b.max.y - b.min.y) / 2, y: pivot.position.y };
   });
+  // Detach interior meshes before merging exterior so they never share a merged draw call.
+  for (const o of interiorParts) interior.attach(o);
   // Stand the car on its tyres, then merge same-material pieces to cut draw calls.
   const floor = Math.min(...list.map((w) => w.y - w.r));
   for (const w of list) { w.y -= floor; w.pivot.position.y = w.y; }
   fit.position.y -= floor;
-  body.add(fit);
+  interior.position.y -= floor;
+  body.add(fit, interior);
   body.updateMatrixWorld(true);
   mergeByMaterial(fit);
   body.updateMatrixWorld(true);
 
   // Lamps are laid onto the real bodywork by casting a ray at it from the front or rear.
-  body.updateMatrixWorld(true);
   const ray = new THREE.Raycaster();
   const surface = (x, y, end) => {
     ray.set(new THREE.Vector3(x, y, end * 6), new THREE.Vector3(0, 0, -end));
-    return ray.intersectObject(fit, true).find((h) => end * h.point.z > cfg.length * 0.3)?.point;
+    return ray.intersectObject(fit, true).find((h) => !h.object.material?.transparent && end * h.point.z > cfg.length * 0.3)?.point;
   };
   // A thin skin of points laid on the bodywork; parts that miss the car are simply left out.
   const lamp = (x, y, end, w, h, mat) => {
@@ -168,9 +208,14 @@ export function prepare(src, cfg, player) {
       const a = j * (NX + 1) + i, b = a + 1, c = a + NX + 1, d = c + 1;
       tri(a, b, d); tri(a, d, c);
     }
+    if (!pos.length) return;
     const geo = new THREE.BufferGeometry();
     geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+    geo.computeVertexNormals();
     mat.side = THREE.DoubleSide;
+    mat.polygonOffset = true;
+    mat.polygonOffsetFactor = -1;
+    mat.polygonOffsetUnits = -1;
     body.add(new THREE.Mesh(geo, mat));
   };
   const head = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.7, 1.65, 1.45) });
@@ -182,7 +227,7 @@ export function prepare(src, cfg, player) {
     lamp(s * cfg.ind[0], cfg.ind[1], 1, 0.08, 0.06, ind);
     lamp(s * cfg.ind[2], cfg.ind[3], -1, 0.07, 0.09, ind);
   }
-  return { root, body, wheels, parts: list, paint, head, hl: cfg.length / 2, hw: cfg.halfWidth };
+  return { root, body, wheels, interior, parts: list, paint, head, hl: cfg.length / 2, hw: cfg.halfWidth };
 }
 
 const PAINTS = ["#c8102e", "#e6ecf5", "#1b1d24", "#8b93a3", "#1f5fd0", "#ffb000", "#1f9d63", "#5ef2ff"];

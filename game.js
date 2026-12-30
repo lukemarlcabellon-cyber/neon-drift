@@ -3048,6 +3048,7 @@ function syncModel(inCar) {
   if (variantGroups[glbId]) variantGroups[glbId].visible = false;
   for (const part of civicBodyParts) part.visible = !!inCar && part === player.hood;
   glb.body.visible = !inCar;
+  if (glb.interior) glb.interior.visible = false; // keep GLB interior hidden outside first-person
   for (const w of glb.parts) {
     w.roll.rotation.x = (player.wheelAngle * 0.33) / w.r;
     w.pivot.rotation.y = w.front ? -car.steer : 0;
@@ -3060,7 +3061,7 @@ function previewCar() {
   const g = new THREE.Group();
   if (glb) {
     g.add(glb.body.clone(), glb.wheels.clone());
-    g.traverse((o) => { o.visible = true; });
+    g.traverse((o) => { o.visible = !o.userData?.isInterior; });
   }
   else {
     const body = variantGroups[car.vehicleId];
