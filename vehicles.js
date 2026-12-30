@@ -11,8 +11,8 @@ export const VEHICLES = {
     dialMax: 8000,
     launchRpm: 4000,
     power: 1.0,
-    gearTopsKmh: [30, 60, 90, 120, 150],
-    torqueMult: [1, 0.74, 0.56, 0.46, 0.4],
+    gearTopsKmh: [34, 62, 92, 122, 150, 178],
+    torqueMult: [1.0, 0.76, 0.58, 0.47, 0.4, 0.34],
     defaultColor: 0x5ef2ff,
     // Stiff, planted hot-hatch suspension
     sus: { k: 135, damp: 9.8, pitchMul: 0.0046, rollMul: 0.0048, rideH: 0 },
@@ -31,8 +31,8 @@ export const VEHICLES = {
     dialMax: 8000,
     launchRpm: 3200,
     power: 0.78, // ~107 hp commuter sedan
-    gearTopsKmh: [30, 58, 88, 118, 145],
-    torqueMult: [1, 0.76, 0.58, 0.47, 0.4],
+    gearTopsKmh: [32, 58, 86, 114, 140, 165],
+    torqueMult: [1.0, 0.76, 0.58, 0.47, 0.4, 0.33],
     defaultColor: 0xd0d8e8,
     // Soft-balanced compact sedan suspension
     sus: { k: 105, damp: 8.4, pitchMul: 0.006, rollMul: 0.0064, rideH: 0.02 },
@@ -51,8 +51,8 @@ export const VEHICLES = {
     dialMax: 6000,
     launchRpm: 2300,
     power: 0.88, // ~170 hp turbodiesel MPV, heavy (~1,850 kg)
-    gearTopsKmh: [28, 55, 85, 115, 148],
-    torqueMult: [1.08, 0.8, 0.6, 0.48, 0.42],
+    gearTopsKmh: [28, 52, 78, 106, 134, 162],
+    torqueMult: [1.08, 0.8, 0.6, 0.48, 0.42, 0.35],
     defaultColor: 0x7b859a,
     // Heavy MPV suspension: taller, softer rebound, more body roll & dive
     sus: { k: 76, damp: 6.1, pitchMul: 0.008, rollMul: 0.0088, rideH: 0.09 },
@@ -71,8 +71,8 @@ export const VEHICLES = {
     dialMax: 6000,
     launchRpm: 2200,
     power: 0.96, // ~201 hp turbodiesel pickup, very heavy (~2,100 kg)
-    gearTopsKmh: [28, 56, 88, 122, 155],
-    torqueMult: [1.14, 0.84, 0.62, 0.5, 0.44],
+    gearTopsKmh: [28, 54, 82, 112, 142, 172],
+    torqueMult: [1.14, 0.84, 0.62, 0.5, 0.44, 0.36],
     defaultColor: 0xe6ecf5,
     // Heavy truck suspension: soft long-travel springs, pronounced dive/squat/roll
     sus: { k: 66, damp: 5.4, pitchMul: 0.0094, rollMul: 0.0104, rideH: 0.14 },

@@ -590,3 +590,152 @@ body.tilting .tc-steer { visibility: hidden; }
 @media (max-height: 480px) {
   .auto-shifter { right: 10px; top: 44%; transform: translateY(-50%) scale(0.88); transform-origin: right center; }
 }
+
+
+/* ---------- Part 2: Manual H-Pattern Shifter, Clutch Pedal & Stall ---------- */
+.h-shifter {
+  position: absolute;
+  right: 16px;
+  top: 46%;
+  transform: translateY(-50%);
+  z-index: 12;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 14px 10px;
+  border-radius: 18px;
+  background: rgba(10, 12, 26, 0.72);
+  border: 1px solid rgba(94, 242, 255, 0.3);
+  backdrop-filter: blur(8px);
+  box-shadow: 0 8px 26px rgba(0, 0, 0, 0.45), inset 0 0 18px rgba(94, 242, 255, 0.06);
+  user-select: none;
+  touch-action: none;
+}
+.h-shifter.grind {
+  border-color: #ff4d6d;
+  box-shadow: 0 0 18px rgba(255, 77, 109, 0.65);
+}
+.hs-grid {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(4, 38px);
+  grid-template-rows: 36px 36px 36px;
+  grid-template-areas:
+    "g1 g3 g5 ."
+    ".  gn .  ."
+    "g2 g4 g6 gr";
+  gap: 6px 10px;
+  align-items: center;
+  justify-items: center;
+}
+.hs-gate {
+  position: absolute;
+  inset: 18px 19px;
+  pointer-events: none;
+  background:
+    /* horizontal neutral rail */
+    linear-gradient(rgba(94, 242, 255, 0.36), rgba(94, 242, 255, 0.36)) left 0 center / calc(100% - 0px) 2px no-repeat,
+    /* vertical gate 1-2 */
+    linear-gradient(rgba(94, 242, 255, 0.32), rgba(94, 242, 255, 0.32)) left 0 top / 2px 100% no-repeat,
+    /* vertical gate 3-N-4 */
+    linear-gradient(rgba(94, 242, 255, 0.32), rgba(94, 242, 255, 0.32)) left 33.33% top / 2px 100% no-repeat,
+    /* vertical gate 5-6 */
+    linear-gradient(rgba(94, 242, 255, 0.32), rgba(94, 242, 255, 0.32)) left 66.66% top / 2px 100% no-repeat,
+    /* vertical gate R (lower half only) */
+    linear-gradient(rgba(255, 92, 138, 0.38), rgba(255, 92, 138, 0.38)) right 0 bottom / 2px 50% no-repeat;
+}
+.hs-btn {
+  position: relative;
+  z-index: 1;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(226, 234, 255, 0.38);
+  background: rgba(16, 18, 38, 0.88);
+  color: rgba(226, 234, 255, 0.78);
+  font-family: "Orbitron", sans-serif;
+  font-weight: 700;
+  font-size: 0.82rem;
+  cursor: pointer;
+  padding: 0;
+  transition: transform 0.08s, border-color 0.14s, background 0.14s, box-shadow 0.14s;
+}
+.hs-btn:active { transform: scale(0.92); }
+.hs-btn.hs-n {
+  width: 38px;
+  height: 38px;
+  font-size: 0.9rem;
+}
+.hs-btn.hs-r {
+  border-color: rgba(255, 92, 138, 0.48);
+  color: rgba(255, 190, 208, 0.88);
+}
+.hs-btn.active {
+  border-color: var(--accent);
+  background: radial-gradient(circle at 35% 30%, rgba(94, 242, 255, 0.38), rgba(94, 242, 255, 0.12));
+  color: #ffffff;
+  box-shadow: 0 0 14px rgba(94, 242, 255, 0.65);
+}
+.hs-btn.hs-r.active {
+  border-color: #ff4d6d;
+  background: radial-gradient(circle at 35% 30%, rgba(255, 77, 109, 0.42), rgba(255, 77, 109, 0.14));
+  box-shadow: 0 0 14px rgba(255, 77, 109, 0.65);
+}
+.hs-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+}
+.hs-clutch-pill {
+  font-family: "Orbitron", sans-serif;
+  font-size: 0.56rem;
+  letter-spacing: 0.12em;
+  padding: 2px 8px;
+  border-radius: 999px;
+  color: rgba(226, 234, 255, 0.58);
+  border: 1px solid rgba(226, 234, 255, 0.22);
+  transition: all 0.1s;
+}
+.hs-clutch-pill.engaged {
+  color: #0b1020;
+  background: var(--accent);
+  border-color: var(--accent);
+  box-shadow: 0 0 10px rgba(94, 242, 255, 0.6);
+}
+.hs-stall-pill {
+  font-family: "Orbitron", sans-serif;
+  font-size: 0.56rem;
+  letter-spacing: 0.08em;
+  color: #ffbf47;
+  text-shadow: 0 0 8px rgba(255, 191, 71, 0.65);
+  animation: stallPulse 0.7s ease-in-out infinite alternate;
+}
+@keyframes stallPulse {
+  from { opacity: 0.55; }
+  to { opacity: 1; }
+}
+.pedal-clutch {
+  background: rgba(179, 136, 255, 0.18);
+  border-color: rgba(179, 136, 255, 0.55);
+  color: #e9e4ff;
+}
+.pedal-clutch.pressed, .pedal-clutch:active {
+  background: rgba(179, 136, 255, 0.42);
+  border-color: var(--accent);
+}
+#ign-btn.stalled {
+  color: #0b1020;
+  background: #ffbf47;
+  border-color: #ffe094;
+  box-shadow: 0 0 14px rgba(255, 191, 71, 0.85);
+  animation: stallPulse 0.65s ease-in-out infinite alternate;
+}
+#antistall-btn.on {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+@media (max-height: 480px) {
+  .h-shifter { right: 10px; top: 44%; transform: translateY(-50%) scale(0.84); transform-origin: right center; }
+}

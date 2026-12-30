@@ -17,7 +17,7 @@
       <span class="logo-mark" aria-hidden="true"></span>
       NEON<span>DRIFT</span>
     </a>
-    <p class="hint"><b>W A S D</b> drive · <b>P R N G</b> gear · <b>E Q</b> shift · <b>C</b> camera · <b>V</b> car · <b>T</b> time · <b>L</b> launch · <b>Esc</b> pause</p>
+    <p class="hint" id="key-hint"><b>W A S D</b> drive · <b>P R N G</b> gear · <b>M</b> semi-auto · <b>C</b> camera · <b>L</b> launch · <b>Esc</b> pause</p>
   </header>
 
   <main class="stage">
@@ -42,7 +42,9 @@
         <button class="icon-btn hidden" id="pause-btn" type="button" aria-label="Pause">II</button>
         <button class="icon-btn" id="cam-btn" type="button" aria-label="Change camera" title="Camera (C)">CAM</button>
         <button class="icon-btn hidden" id="lc-btn" type="button" aria-label="Launch control" title="Launch control (L)">LC</button>
-        <button class="icon-btn" id="trans-btn" type="button" aria-label="Transmission mode" title="Auto / Manual">A</button>
+        <button class="icon-btn" id="trans-btn" type="button" aria-label="Transmission mode" title="Auto / CVT / Manual Clutch">A</button>
+        <button class="icon-btn hidden" id="ign-btn" type="button" aria-label="Restart stalled engine" title="Restart engine (I)">IGN</button>
+        <button class="icon-btn hidden" id="antistall-btn" type="button" aria-label="Anti-stall assist" aria-pressed="false" title="Easy mode: prevent engine stall">AS</button>
         <button class="icon-btn" id="mute-btn" type="button" aria-label="Mute sound" title="Sound">♪</button>
         <button class="icon-btn" id="sig-l" type="button" aria-label="Left turn signal" title="Left signal (Z)">◀</button>
         <button class="icon-btn" id="sig-r" type="button" aria-label="Right turn signal" title="Right signal (X)">▶</button>
@@ -70,6 +72,25 @@
         </div>
       </div>
 
+      <!-- Part 2: Manual H-Pattern Shifter (1 3 5 top, N middle, 2 4 6 R bottom) -->
+      <div class="h-shifter hidden" id="h-shifter" aria-label="Manual H-pattern shifter">
+        <div class="hs-grid">
+          <div class="hs-gate" aria-hidden="true"></div>
+          <button class="hs-btn" data-slot="1" type="button" style="grid-area:g1" aria-label="Gear 1">1</button>
+          <button class="hs-btn" data-slot="3" type="button" style="grid-area:g3" aria-label="Gear 3">3</button>
+          <button class="hs-btn" data-slot="5" type="button" style="grid-area:g5" aria-label="Gear 5">5</button>
+          <button class="hs-btn hs-n" data-slot="N" type="button" style="grid-area:gn" aria-label="Neutral">N</button>
+          <button class="hs-btn" data-slot="2" type="button" style="grid-area:g2" aria-label="Gear 2">2</button>
+          <button class="hs-btn" data-slot="4" type="button" style="grid-area:g4" aria-label="Gear 4">4</button>
+          <button class="hs-btn" data-slot="6" type="button" style="grid-area:g6" aria-label="Gear 6">6</button>
+          <button class="hs-btn hs-r" data-slot="R" type="button" style="grid-area:gr" aria-label="Reverse">R</button>
+        </div>
+        <div class="hs-meta">
+          <span class="hs-clutch-pill" id="hs-clutch-pill">CLUTCH</span>
+          <span class="hs-stall-pill hidden" id="hs-stall-pill">STALLED · PRESS I</span>
+        </div>
+      </div>
+
       <div class="touch-controls hidden" id="touch-controls">
         <div class="tc-group tc-steer">
           <button class="tbtn tbtn-wide" data-key="left" type="button" aria-label="Steer left">◀</button>
@@ -82,6 +103,7 @@
             <button class="tbtn tbtn-small" data-key="hand" type="button" aria-label="Handbrake">HB</button>
           </div>
           <div class="tc-row">
+            <button class="tbtn pedal pedal-clutch hidden" id="clutch-pedal" data-key="clutch" type="button" aria-label="Clutch">CLT</button>
             <button class="tbtn pedal pedal-brake" data-key="down" type="button" aria-label="Brake">BRK</button>
             <button class="tbtn pedal pedal-gas" data-key="up" type="button" aria-label="Accelerate">GAS</button>
           </div>

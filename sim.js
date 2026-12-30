@@ -31,6 +31,7 @@ export function makeCar() {
   return {
     x: 0, z: 0, h: 0, v: 0, steer: 0,
     gear: "D", gearIdx: 1, rpm: IDLE_RPM, revRate: 0, auto: true, trans: "auto", cvtRatio: 2.6, vehicleId: "civic",
+    clutch: 0, stalled: false, antiStall: false, grindEvent: 0, jerkEvent: 0,
     shiftCooldown: 0, throttle: 0, shiftBlip: 0, gas: 0, brakeAmt: 0, grip: TYRE_GRIP, slip: 0,
     t: 0, launchRun: false, launchHold: false, launchEnd: "", launchSlip: 0,
   };
@@ -50,6 +51,10 @@ export function placeCar(car, p) {
   car.gear = "D";
   car.gearIdx = 1;
   car.cvtRatio = 2.6;
+  car.clutch = 0;
+  car.stalled = false;
+  car.grindEvent = 0;
+  car.jerkEvent = 0;
   car.rpm = IDLE_RPM;
   car.revRate = 0;
   car.shiftCooldown = 0;
@@ -72,8 +77,66 @@ function carGearTops(car) {
 function topFor(car) {
   if (car.gear === "R") return REV_TOP;
   const tops = carGearTops(car);
-  if (car.gear === "D") return (car.trans || (car.auto ? "auto" : "manual")) === "cvt" ? tops[4] : tops[car.gearIdx - 1];
+  if (car.gear === "D") {
+    const t = car.trans || (car.auto ? "auto" : "manual");
+    return t === "cvt" ? tops[5] : tops[Math.min(5, Math.max(0, car.gearIdx - 1))];
+  }
   return 0;
+}
+
+export function restartEngine(car) {
+  if (!car.stalled) return false;
+  car.stalled = false;
+  car.rpm = getVehicle(car.vehicleId).idleRpm + 260;
+  car.revRate = 0;
+  return true;
+}
+
+// Direct gear selection for H-pattern / number keys (R, N, 1..6)
+export function selectHPattern(car, slot, clutchPressed) {
+  const isClutchMode = car.trans === "clutch";
+  if (isClutchMode && !clutchPressed && car.clutch < 0.55) {
+    car.grindEvent = 0.35;
+    return { ok: false, reason: "grind" };
+  }
+  if (slot === "R") {
+    if (Math.abs(car.v) > ALMOST_STOP) {
+      car.grindEvent = 0.35;
+      return { ok: false, reason: "speed" };
+    }
+    car.gear = "R";
+    car.gearIdx = 1;
+    return { ok: true };
+  }
+  if (slot === "N") {
+    car.gear = "N";
+    car.gearIdx = 1;
+    return { ok: true };
+  }
+  const n = Number(slot);
+  if (n >= 1 && n <= 6) {
+    const tops = carGearTops(car);
+    const maxForGear = tops[n - 1];
+    // Bad downshift in clutch mode: over-revs engine and jerks/brakes car instead of blocking
+    if (isClutchMode && car.gear === "D" && n < car.gearIdx && Math.abs(car.v) > maxForGear * 1.04) {
+      const spec = getVehicle(car.vehicleId);
+      car.gearIdx = n;
+      car.rpm = spec.redline + 420;
+      car.jerkEvent = Math.min(1, (Math.abs(car.v) - maxForGear) / 10 + 0.35);
+      car.v *= Math.max(0.74, maxForGear / Math.max(1, Math.abs(car.v)));
+      return { ok: true, overRev: true };
+    }
+    // Semi-auto refuses downshifts that would over-rev
+    if (!isClutchMode && car.gear === "D" && n < car.gearIdx && Math.abs(car.v) > maxForGear * 1.02) {
+      return { ok: false, reason: "overrev" };
+    }
+    car.gear = "D";
+    car.gearIdx = n;
+    car.shiftCooldown = 0.16;
+    car.shiftBlip = 0.18;
+    return { ok: true };
+  }
+  return { ok: false, reason: "invalid" };
 }
 
 // ---------- Gear selector ----------
@@ -83,7 +146,7 @@ export function setGear(car, g) {
   if (g === curSlot) return true;
   if ((g === "P" || g === "R") && Math.abs(car.v) > ALMOST_STOP) return false;
   if (g === "M") {
-    const keepIdx = car.gear === "D" ? Math.max(1, Math.min(5, car.gearIdx)) : 1;
+    const keepIdx = car.gear === "D" ? Math.max(1, Math.min(6, car.gearIdx)) : 1;
     car.gear = "D";
     car.trans = "manual";
     car.auto = false;
@@ -92,7 +155,7 @@ export function setGear(car, g) {
     return true;
   }
   if (g === "D") {
-    const keepIdx = car.gear === "D" ? Math.max(1, Math.min(5, car.gearIdx)) : 1;
+    const keepIdx = car.gear === "D" ? Math.max(1, Math.min(6, car.gearIdx)) : 1;
     car.gear = "D";
     if (car.trans === "manual") { car.trans = "auto"; car.auto = true; }
     car.gearIdx = keepIdx;
@@ -106,24 +169,51 @@ export function setGear(car, g) {
 }
 
 export function gearLabel(car) {
-  if (car.gear === "D") return (car.trans || (car.auto ? "auto" : "manual")) === "manual" ? String(car.gearIdx) : "D";
+  const t = car.trans || (car.auto ? "auto" : "manual");
+  if (car.gear === "D") return (t === "manual" || t === "clutch") ? String(car.gearIdx) : "D";
   return car.gear;
 }
 
-export function shiftUp(car) {
-  if (car.trans !== "manual" || car.gear !== "D" || car.gearIdx >= 5) return false;
+export function shiftUp(car, clutchPressed = false) {
+  if (car.trans === "clutch") {
+    if (!clutchPressed && car.clutch < 0.55) { car.grindEvent = 0.35; return false; }
+    // Order: R -> N -> 1 -> 2 -> 3 -> 4 -> 5 -> 6
+    if (car.gear === "R") { car.gear = "N"; car.gearIdx = 1; return true; }
+    if (car.gear === "N") { car.gear = "D"; car.gearIdx = 1; return true; }
+    if (car.gear === "D" && car.gearIdx < 6) {
+      car.gearIdx += 1;
+      car.shiftCooldown = 0.16;
+      car.shiftBlip = 0.18;
+      return true;
+    }
+    return false;
+  }
+  if (car.trans !== "manual" || car.gear !== "D" || car.gearIdx >= 6) return false;
   const tops = carGearTops(car);
-  if (Math.abs(car.v) / tops[car.gearIdx - 1] < 0.22) return false; // too slow for the next gear
+  if (Math.abs(car.v) / tops[car.gearIdx - 1] < 0.2) return false;
   car.gearIdx += 1;
   car.shiftCooldown = 0.2;
   car.shiftBlip = 0.2;
   return true;
 }
 
-export function shiftDown(car) {
+export function shiftDown(car, clutchPressed = false) {
+  if (car.trans === "clutch") {
+    if (!clutchPressed && car.clutch < 0.55) { car.grindEvent = 0.35; return false; }
+    // Order: 6 -> 5 -> 4 -> 3 -> 2 -> 1 -> N -> R (R only when almost stopped)
+    if (car.gear === "D" && car.gearIdx > 1) {
+      return selectHPattern(car, car.gearIdx - 1, true).ok;
+    }
+    if (car.gear === "D" && car.gearIdx === 1) { car.gear = "N"; car.gearIdx = 1; return true; }
+    if (car.gear === "N") {
+      if (Math.abs(car.v) > ALMOST_STOP) { car.grindEvent = 0.35; return false; }
+      car.gear = "R"; car.gearIdx = 1; return true;
+    }
+    return false;
+  }
   if (car.trans !== "manual" || car.gear !== "D" || car.gearIdx <= 1) return false;
   const tops = carGearTops(car);
-  if (Math.abs(car.v) > tops[car.gearIdx - 2] * 1.02) return false; // would over-rev
+  if (Math.abs(car.v) > tops[car.gearIdx - 2] * 1.02) return false; // semi-auto refuses over-rev
   car.gearIdx -= 1;
   car.shiftCooldown = 0.2;
   car.shiftBlip = 0.2;
@@ -154,6 +244,17 @@ export function stepCar(car, input, dt) {
   }
   car.shiftCooldown = Math.max(0, car.shiftCooldown - dt);
   car.shiftBlip = Math.max(0, car.shiftBlip - dt);
+  car.grindEvent = Math.max(0, (car.grindEvent || 0) - dt);
+  car.jerkEvent = Math.max(0, (car.jerkEvent || 0) - dt);
+  const modeT0 = car.trans || (car.auto ? "auto" : "manual");
+  const isClutchMode = modeT0 === "clutch";
+  const prevClutch = car.clutch || 0;
+  const clutchTarget = isClutchMode ? (input.clutch ? 1 : 0) : 0;
+  // Pedal goes down fast (floor), comes up smoothly so players can feel the bite point.
+  car.clutch = moveToward(prevClutch, clutchTarget, (clutchTarget > prevClutch ? 9.5 : 3.2) * dt);
+  const clutchDropRate = (prevClutch - car.clutch) / Math.max(dt, 1e-4);
+  // Engagement: 0 when clutch >= 0.62 (disengaged), rises smoothly through bite point 0.62 -> 0.25, 1 below 0.25.
+  const engage = isClutchMode ? clamp01((0.62 - car.clutch) / (0.62 - 0.25)) : 1;
   const fwd = car.gear === "D";
   const rev = car.gear === "R";
   const park = car.gear === "P";
@@ -171,7 +272,8 @@ export function stepCar(car, input, dt) {
     if (input.down) brake = input.brakeAmt ?? 1;
   }
   const neutral = !fwd && !rev && !park;
-  const freeRev = !fwd && !rev; // N and P rev the engine with no drive
+  const freeRev = (!fwd && !rev) || (isClutchMode && engage < 0.08); // N, P, or clutch in rev freely
+  if (car.stalled) throttle = 0;
   if (input.hand) { brake = 0; if (!neutral && !park) throttle = 0; }
 
   // Pedals build up gradually and release quickly, so a short tap is gentle.
@@ -182,7 +284,7 @@ export function stepCar(car, input, dt) {
   // ---------- Launch control (D only, from a stop) ----------
   car.t += dt;
   const stopped = Math.abs(car.v) < 0.4;
-  const hold = fwd && !!input.launch && input.up && input.down && stopped && !car.launchRun;
+  const hold = fwd && !car.stalled && !!input.launch && input.up && input.down && stopped && !car.launchRun;
   if (car.launchRun) {
     if (!input.up || input.down || !fwd) { car.launchRun = false; car.launchEnd = "cut"; }
     else if (Math.abs(car.v) >= LAUNCH_TOP) { car.launchRun = false; car.launchEnd = "100"; }
@@ -215,7 +317,7 @@ export function stepCar(car, input, dt) {
   const spec = getVehicle(car.vehicleId);
   const vIdle = spec.idleRpm, vRed = spec.redline, vSpan = vRed - vIdle;
   const vTops = spec.gearTopsKmh.map((k) => k / 3.6);
-  const vMax = vTops[4];
+  const vMax = vTops[5];
 
   // Transmission mode sync ("auto" | "cvt" | "manual")
   const modeT = car.trans || (car.auto ? "auto" : "manual");
@@ -226,8 +328,8 @@ export function stepCar(car, input, dt) {
   car.load = moveToward(car.load || 0, throttle, (throttle > (car.load || 0) ? 1.15 : 0.85) * dt);
   car.gasHeld = car.gas > 0.6 ? (car.gasHeld || 0) + dt : 0;
 
-  // Automatic & Manual stepped gearbox (skipped when CVT is active in D).
-  if (fwd && !isCvt && car.shiftCooldown <= 0) {
+  // Automatic & Manual stepped gearbox (skipped when CVT or H-pattern clutch is active in D).
+  if (fwd && !isCvt && !isClutchMode && car.shiftCooldown <= 0) {
     const v = Math.abs(car.v);
     const i = car.gearIdx;
     const ratio = v / vTops[i - 1];
@@ -242,7 +344,7 @@ export function stepCar(car, input, dt) {
     let step = 0;
     const self = modeT === "auto" || car.launchRun;
     if (i > 1 && ((self && kick) || lower < (modeT === "auto" ? downAt : 0.24))) step = -1;
-    else if (self && i < 5 && ratio > upAt && !brake && !(slopeDown && car.load < 0.45 && ratio < 0.45)) step = 1;
+    else if (self && i < 6 && ratio > upAt && !brake && !(slopeDown && car.load < 0.45 && ratio < 0.45)) step = 1;
     if (step) {
       car.gearIdx += step;
       car.shiftCooldown = car.launchRun ? 0.18 : step > 0 ? 0.55 : 0.42;
@@ -253,7 +355,7 @@ export function stepCar(car, input, dt) {
   if (isCvt) {
     // Keep gearIdx synced softly for any HUD/FX helpers, while ratio moves continuously.
     const v = Math.abs(car.v);
-    car.gearIdx = clamp(Math.floor(v / (30 / 3.6)) + 1, 1, 5);
+    car.gearIdx = clamp(Math.floor(v / (30 / 3.6)) + 1, 1, 6);
     car.shiftBlip = 0;
     // Continuous ratio target: 3.4 (short launch) down to 0.58 (tall highway cruise).
     const speed01 = clamp01(v / (150 / 3.6));
@@ -266,7 +368,25 @@ export function stepCar(car, input, dt) {
   const top = topFor(car);
   const ratio = top > 0 ? clamp(Math.abs(car.v) / top, 0, 1) : 0;
   let rpmTarget;
-  if (freeRev) {
+  // Manual clutch stall: releasing the clutch fast in gear at very low speed with little gas stalls the engine.
+  if (isClutchMode && !car.stalled && (fwd || rev) && !hold && !car.launchRun) {
+    const lowSpeed = Math.abs(car.v) < (fwd ? 2.2 : 1.8);
+    const dumping = (clutchDropRate > 1.3 && engage > 0.42 && throttle < 0.22) ||
+                    (engage > 0.85 && Math.abs(car.v) < 0.9 && throttle < 0.08 && !input.up);
+    if (lowSpeed && dumping) {
+      if (car.antiStall) {
+        car.rpm = Math.max(car.rpm, vIdle + 180);
+      } else {
+        car.stalled = true;
+        car.launchRun = false;
+        car.launchHold = false;
+        car.jerkEvent = Math.max(car.jerkEvent || 0, 0.55);
+      }
+    }
+  }
+  if (car.stalled) {
+    rpmTarget = 0;
+  } else if (freeRev) {
     rpmTarget = vIdle + throttle * vSpan;
   } else if (isCvt) {
     const v = Math.abs(car.v);
@@ -282,13 +402,17 @@ export function stepCar(car, input, dt) {
     if (throttle > 0 && ratio < 1) rpmTarget = Math.max(rpmTarget, vIdle + (1 - ratio) * vSpan * (car.gearIdx === 1 ? 0.36 : 0.12));
   }
   if (hold) rpmTarget = spec.launchRpm + Math.sin(car.t * 30) * 50;
-  rpmTarget = clamp(rpmTarget, vIdle, vRed + 70);
+  rpmTarget = car.stalled ? 0 : clamp(rpmTarget, vIdle, vRed + 70);
   if (throttle > 0 && !hold && rpmTarget > vRed - 110) {
     rpmTarget = vRed - 280 + 520 * (0.5 + 0.5 * Math.sin(car.t * (spec.fuel === "diesel" ? 18 : 28)));
   }
   const rising = rpmTarget > car.rpm;
   const kRpm = spec.fuel === "diesel" ? (rising ? 4.2 : freeRev ? 2.1 : 5.4) : (rising ? 5.2 : freeRev ? 2.5 : 6.5);
-  if (freeRev) {
+  if (car.stalled) {
+    car.revRate = 0;
+    car.rpm += (0 - car.rpm) * (1 - Math.exp(-dt * 8));
+    if (car.rpm < 15) car.rpm = 0;
+  } else if (freeRev) {
     let want;
     const revSpeed = spec.fuel === "diesel" ? 7200 : 11000;
     if (throttle > 0) want = revSpeed * throttle * (0.55 + 0.45 * torqueCurve(car.rpm, car.vehicleId));
@@ -305,10 +429,10 @@ export function stepCar(car, input, dt) {
 
   // Drive force. Launch control adds a short, strong boost from a stop.
   let a = 0;
-  if (throttle > 0 && top > 0 && ratio < 0.999 && !hold) {
+  if (!car.stalled && throttle > 0 && top > 0 && ratio < 0.999 && !hold && engage > 0.02) {
     const base = (fwd ? 8 : 4.2) * spec.power;
     const boost = car.launchRun ? 1.15 : 1;
-    a = (fwd ? 1 : -1) * throttle * base * boost * torqueCurve(car.rpm, car.vehicleId) * (1 - 0.5 * ratio * ratio * ratio);
+    a = (fwd ? 1 : -1) * throttle * base * boost * engage * torqueCurve(car.rpm, car.vehicleId) * (1 - 0.5 * ratio * ratio * ratio);
     if (fwd && isCvt) {
       a *= clamp(0.32 + ((car.cvtRatio || 2.6) - 0.58) * 0.15, 0.34, 0.68) * (1 - 0.35 * ratio);
     } else if (fwd) {
@@ -323,7 +447,7 @@ export function stepCar(car, input, dt) {
 
   // Creep: in D or R the car rolls gently (about 6 km/h) with no pedals pressed.
   const dir = fwd ? 1 : rev ? -1 : 0;
-  const creeping = dir !== 0 && !brake && !input.hand;
+  const creeping = dir !== 0 && !car.stalled && !brake && !input.hand && (!isClutchMode || engage > 0.45);
   if (creeping && car.v * dir < 1.7) car.v += dir * 1.2 * dt;
 
   // Brakes, handbrake, rolling friction and air drag.
@@ -335,9 +459,9 @@ export function stepCar(car, input, dt) {
   else dec = 0.35 + 0.0006 * car.v * car.v;
   // Engine braking: lifting off slows the car, more in low gears and at high revs.
   // It fades out near creep speed, so parking feels the same.
-  if (dir !== 0 && !brake && !input.hand && car.v * dir > 1.75) {
-    const pull = rev ? 2.4 : [3.0, 2.2, 1.6, 1.2, 0.9][car.gearIdx - 1];
-    const revs = clamp01((car.rpm - IDLE_RPM) / (REDLINE - IDLE_RPM));
+  if (dir !== 0 && !brake && !input.hand && car.v * dir > 1.75 && (!isClutchMode || engage > 0.15)) {
+    const pull = (rev ? 2.4 : [3.0, 2.2, 1.6, 1.2, 0.95, 0.78][car.gearIdx - 1]) * engage;
+    const revs = clamp01((car.rpm - vIdle) / vSpan);
     const fade = clamp01((car.v * dir - 1.75) / 2.5);
     // Downhill, engine braking builds with revs, so gravity can still gain speed first.
     const downhill = (car.grade || 0) * dir < -0.04;
