@@ -21,17 +21,16 @@ export const MODELS = {
     file: "2007_toyota_vios_low_poly.glb", bytes: 3781200, yaw: 0, length: 4.4, halfWidth: 0.88,
     paint: "material_10", spin: /^(RIM|TYRE)_[LR][FR]/, hub: /^WHEEL_/,
     interior: /^(interior|doorin|toy_yariss_08_cockpit_interior)/i,
-    head: [0.62, 0.7], tail: [0.58, 0.92], rev: [0.42, 0.92], ind: [0.74, 0.68, 0.71, 0.92],
+    head: [0.62, 0.7], tail: [0.68, 0.78], rev: [0.59, 0.74], ind: [0.74, 0.68, 0.72, 0.80],
     matTune: {
       material_10: { metalness: 0.35, roughness: 0.24 },
       chrome: { metalness: 0.92, roughness: 0.14 },
-      glass: { transparent: true, opacity: 0.42, roughness: 0.08, metalness: 0.1, depthWrite: false },
+      glass: { transparent: true, opacity: 0.35, roughness: 0.08, metalness: 0.15, depthWrite: false },
     },
   },
   innova: {
     file: "2017_toyota_innova.glb", bytes: 2969816, yaw: 0, length: 4.75, halfWidth: 0.93,
     paint: "Skin", spin: /^(FL|FR|RL|RR)\d*_\d+$/,
-    interior: /^(cop_tablo|volang|noi_khung|thung_hang)/i,
     head: [0.66, 0.85], tail: [0.7, 1.1], rev: [0.54, 1.1], ind: [0.78, 0.85, 0.74, 1.25],
     matTune: {
       Skin: { metalness: 0.35, roughness: 0.24 },
@@ -43,7 +42,7 @@ export const MODELS = {
     head: [0.68, 0.95], tail: [0.75, 0.95], rev: [0.75, 0.82], ind: [0.78, 0.95, 0.75, 1.08],
     matTune: {
       Material_126: { metalness: 0.35, roughness: 0.24 },
-      "01_-_Default": { transparent: true, opacity: 0.48, roughness: 0.08, metalness: 0.1, depthWrite: false },
+      "01_-_Default": { transparent: true, opacity: 0.38, roughness: 0.08, metalness: 0.15, depthWrite: false },
     },
   },
 };
