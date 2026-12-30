@@ -2,10 +2,16 @@
 import * as THREE from "./vendor/three.module.min.js";
 import {
   CAR, IDLE_RPM, REDLINE, ALMOST_STOP, GEAR_TOPS_KMH,
-  makeCar, placeCar, setGear, shiftUp, shiftDown, gearLabel, restartEngine, selectHPattern,
+  makeCar, placeCar, setGear, setGearboxType, shiftUp, shiftDown, gearLabel, startEngine, stopEngine, restartEngine, selectHPattern,
   stepCar, resolveCollisions, queryObstacles, penetration, carInsideBay, makeRoamWorld, CHALLENGES,
 } from "./sim.js";
 import { makeCockpit } from "./cockpit.js";
+import {
+  KEY_ACTIONS, LAYOUT_ITEMS, formatKey, actionLabel,
+  loadKeys, saveKeys, rebindKey, resetKeys, matchActionKey,
+  loadSteerMode, saveSteerMode,
+  loadLayout, saveLayout, defaultLayout, snapToGrid, clampOffset, findOverlaps,
+} from "./controls.js";
 import {
   createGfxAssets,
   buildRoundedCarMesh,
@@ -65,8 +71,202 @@ const hsClutchPill = byId("hs-clutch-pill");
 const hsStallPill = byId("hs-stall-pill");
 const clutchPedal = byId("clutch-pedal");
 const ignBtn = byId("ign-btn");
+const drvBtn = byId("drv-btn");
+let ignHolding = false;
+let ignHoldTime = 0;
+let ignDeniedTimer = 0;
+function flashIgnDenied() {
+  if (!ignBtn) return;
+  ignBtn.classList.add("denied");
+  clearTimeout(ignDeniedTimer);
+  ignDeniedTimer = setTimeout(() => ignBtn.classList.remove("denied"), 320);
+}
+function syncIgnBtn() {
+  if (!ignBtn) return;
+  const inGame = state === "playing" || state === "paused" || state === "complete";
+  ignBtn.classList.toggle("hidden", !inGame);
+  ignBtn.classList.toggle("stalled", !!car.stalled);
+  ignBtn.classList.toggle("cranking", (car.cranking || 0) > 0);
+  ignBtn.classList.toggle("on", car.engineOn !== false && !car.stalled && (car.cranking || 0) <= 0);
+  ignBtn.classList.toggle("off", car.engineOn === false);
+  ignBtn.classList.toggle("holding", ignHolding && ignHoldTime > 0);
+  ignBtn.style.setProperty("--kill-pct", `${Math.min(100, Math.round((ignHoldTime / 2) * 100))}%`);
+  ignBtn.textContent = car.stalled ? "IGN" : (car.cranking || 0) > 0 ? "..." : car.engineOn === false ? "OFF" : "ENG";
+}
+function syncDrvBtn() {
+  if (!drvBtn) return;
+  const d = car.drivetrain || "fwd";
+  drvBtn.textContent = d.toUpperCase();
+  drvBtn.classList.toggle("rwd", d === "rwd");
+  drvBtn.classList.toggle("awd", d === "awd");
+  drvBtn.title = `Wheel drive: ${d.toUpperCase()} (tap to cycle FWD / RWD / AWD)`;
+}
+function beginIgnAction() {
+  sound.wake();
+  if (state !== "playing") return;
+  if (car.engineOn === false || car.stalled) {
+    const res = startEngine(car, input.clutch);
+    if (!res.ok) flashIgnDenied();
+    else { if (car.ignEvent === "start") { sound.starter(); car.ignEvent = ""; } }
+    syncUi();
+    return;
+  }
+  if (Math.abs(car.v) <= ALMOST_STOP) {
+    const res = stopEngine(car, false);
+    if (res.ok && car.ignEvent === "stop") { sound.shutdown(); car.ignEvent = ""; }
+    syncUi();
+  } else {
+    ignHolding = true;
+    ignHoldTime = 0;
+  }
+}
+function endIgnAction() {
+  ignHolding = false;
+  ignHoldTime = 0;
+  syncIgnBtn();
+}
 const antiStallBtn = byId("antistall-btn");
 const keyHint = byId("key-hint");
+let keys = loadKeys();
+let steerMode = loadSteerMode();
+let listeningAction = null;
+let pendingSwap = null;
+let editingLayout = false;
+let layoutDraft = null;
+let selectedLayoutId = null;
+function currentOrient() { return window.innerHeight > window.innerWidth ? "portrait" : "landscape"; }
+let activeLayout = loadLayout(currentOrient());
+
+const ctrlModal = byId("controls-modal");
+const ctrlClose = byId("ctrl-close");
+const keyListEl = byId("key-list");
+const conflictEl = byId("ctrl-conflict");
+const conflictMsg = byId("ctrl-conflict-msg");
+const swapBtn = byId("ctrl-swap-btn");
+const cancelSwapBtn = byId("ctrl-cancel-swap");
+const keysResetBtn = byId("keys-reset-btn");
+const editLayoutBtn = byId("edit-layout-btn");
+const layoutResetBtn = byId("layout-reset-btn");
+const layoutGrid = byId("layout-grid");
+const layoutToolbar = byId("layout-toolbar");
+const ltName = byId("lt-name");
+const ltScale = byId("lt-scale");
+const ltOpacity = byId("lt-opacity");
+const ltWarn = byId("lt-warn");
+const ltReset = byId("lt-reset");
+const ltCancel = byId("lt-cancel");
+const ltSave = byId("lt-save");
+const steerBtnsEl = byId("steer-buttons");
+const steerWheelEl = byId("steer-wheel");
+const steerSliderEl = byId("steer-slider");
+const steerRangeEl = byId("steer-range");
+let uiSteerAxis = 0;
+
+function applySteerMode() {
+  if (steerBtnsEl) steerBtnsEl.classList.toggle("hidden", steerMode !== "buttons");
+  if (steerWheelEl) steerWheelEl.classList.toggle("hidden", steerMode !== "wheel");
+  if (steerSliderEl) steerSliderEl.classList.toggle("hidden", steerMode !== "slider");
+  document.querySelectorAll(".sm-btn[data-steer]").forEach((b) => {
+    b.classList.toggle("active", b.dataset.steer === steerMode);
+  });
+}
+
+function applyLayout(layoutObj = activeLayout) {
+  document.querySelectorAll("[data-layout-id]").forEach((el) => {
+    const id = el.dataset.layoutId;
+    const e = layoutObj[id] || { dx: 0, dy: 0, scale: 1, opacity: 1 };
+    const baseTx = el.dataset.baseTransform || "";
+    el.style.transform = `${baseTx} translate(${e.dx}px, ${e.dy}px) scale(${e.scale})`.trim();
+    el.style.opacity = String(e.opacity);
+  });
+}
+
+function renderKeyList() {
+  if (!keyListEl) return;
+  keyListEl.innerHTML = KEY_ACTIONS.map((a) => {
+    const isL = listeningAction === a.id;
+    const txt = isL ? "Press key…" : formatKey(keys[a.id]);
+    return `<div class="key-row"><span>${a.label}</span><button class="key-bind-btn${isL ? " listening" : ""}" type="button" data-bind="${a.id}" ${a.reserved ? "disabled" : ""}>${txt}</button></div>`;
+  }).join("");
+  keyListEl.querySelectorAll("[data-bind]").forEach((b) => {
+    b.addEventListener("click", () => {
+      pendingSwap = null;
+      if (conflictEl) conflictEl.classList.add("hidden");
+      listeningAction = b.dataset.bind;
+      renderKeyList();
+    });
+  });
+}
+
+function openControlsModal(tab = "keys") {
+  listeningAction = null;
+  pendingSwap = null;
+  if (conflictEl) conflictEl.classList.add("hidden");
+  if (ctrlModal) ctrlModal.classList.remove("hidden");
+  document.querySelectorAll(".ctrl-tab[data-ctab]").forEach((b) => b.classList.toggle("active", b.dataset.ctab === tab));
+  byId("ctrl-pane-keys")?.classList.toggle("hidden", tab !== "keys");
+  byId("ctrl-pane-touch")?.classList.toggle("hidden", tab !== "touch");
+  renderKeyList();
+  applySteerMode();
+}
+
+function closeControlsModal() {
+  listeningAction = null;
+  pendingSwap = null;
+  if (conflictEl) conflictEl.classList.add("hidden");
+  if (ctrlModal) ctrlModal.classList.add("hidden");
+}
+
+function checkLayoutOverlaps() {
+  const nodes = Array.from(document.querySelectorAll("[data-layout-id]")).filter((el) => !el.classList.contains("hidden") && el.offsetParent !== null);
+  nodes.forEach((n) => n.classList.remove("overlap"));
+  const items = nodes.map((el) => ({ id: el.dataset.layoutId, rect: el.getBoundingClientRect(), el }));
+  const { collidingIds } = findOverlaps(items);
+  for (const it of items) {
+    if (collidingIds.has(it.id)) it.el.classList.add("overlap");
+  }
+  if (ltWarn) ltWarn.classList.toggle("hidden", collidingIds.size === 0);
+}
+
+function selectLayoutItem(id) {
+  selectedLayoutId = id;
+  document.querySelectorAll("[data-layout-id]").forEach((el) => el.classList.toggle("selected", el.dataset.layoutId === id));
+  const meta = LAYOUT_ITEMS.find((i) => i.id === id);
+  if (ltName) ltName.textContent = meta ? meta.label : "Tap a control";
+  const cur = (layoutDraft && layoutDraft[id]) || { scale: 1, opacity: 1 };
+  if (ltScale) ltScale.value = String(Math.round(cur.scale * 100));
+  if (ltOpacity) ltOpacity.value = String(Math.round(cur.opacity * 100));
+}
+
+function enterLayoutEditor() {
+  closeControlsModal();
+  if (state === "playing") pauseGame();
+  editingLayout = true;
+  layoutDraft = JSON.parse(JSON.stringify(activeLayout));
+  document.body.classList.add("editing-layout");
+  touchControls.classList.remove("hidden");
+  if (layoutGrid) layoutGrid.classList.remove("hidden");
+  if (layoutToolbar) layoutToolbar.classList.remove("hidden");
+  selectLayoutItem("steer");
+  applyLayout(layoutDraft);
+  checkLayoutOverlaps();
+}
+
+function exitLayoutEditor(save) {
+  if (save && layoutDraft) {
+    activeLayout = layoutDraft;
+    saveLayout(currentOrient(), activeLayout);
+  }
+  editingLayout = false;
+  layoutDraft = null;
+  selectedLayoutId = null;
+  document.body.classList.remove("editing-layout");
+  document.querySelectorAll("[data-layout-id]").forEach((el) => el.classList.remove("selected", "overlap"));
+  if (layoutGrid) layoutGrid.classList.add("hidden");
+  if (layoutToolbar) layoutToolbar.classList.add("hidden");
+  applyLayout(activeLayout);
+  syncUi();
+}
 let grindFlashTimer = null;
 function flashGrind() {
   if (!hShifter) return;
@@ -74,17 +274,17 @@ function flashGrind() {
   clearTimeout(grindFlashTimer);
   grindFlashTimer = setTimeout(() => hShifter.classList.remove("grind"), 320);
 }
+function fk(id) { return formatKey(keys[id]); }
 function updateKeyHint() {
   if (!keyHint) return;
   const t = car.trans || (car.auto ? "auto" : "manual");
+  const drive = `${fk("gas")} ${fk("left")} ${fk("brake")} ${fk("right")}`;
   if (t === "clutch") {
-    keyHint.innerHTML = '<b>W A S D</b> drive · <b>Shift</b> clutch · <b>1-6 R N</b> or <b>E/Q</b> shift · <b>I</b> restart · <b>C</b> cam · <b>L</b> launch · <b>Esc</b> pause';
+    keyHint.innerHTML = `<b>${drive}</b> drive · <b>${fk("clutch")}</b> clutch · <b>1-6 ${fk("gearR")} ${fk("gearN")}</b> or <b>${fk("shiftUp")}/${fk("shiftDown")}</b> · <b>${fk("ignition")}</b> eng · <b>${fk("camera")}</b> cam`;
   } else if (t === "manual") {
-    keyHint.innerHTML = '<b>W A S D</b> drive · <b>E/Q</b> shift · <b>M/G</b> auto D · <b>P R N</b> gear · <b>C</b> cam · <b>L</b> launch · <b>Esc</b> pause';
-  } else if (t === "cvt") {
-    keyHint.innerHTML = '<b>W A S D</b> drive · <b>P R N G</b> gear · <b>M</b> semi-auto · <b>C</b> cam · <b>V</b> car · <b>T</b> time · <b>L</b> launch';
+    keyHint.innerHTML = `<b>${drive}</b> drive · <b>${fk("shiftUp")}/${fk("shiftDown")}</b> shift · <b>${fk("gearM")}/${fk("gearD")}</b> back · <b>${fk("ignition")}</b> eng · <b>${fk("launch")}</b> lc`;
   } else {
-    keyHint.innerHTML = '<b>W A S D</b> drive · <b>P R N G</b> gear · <b>M</b> semi-auto · <b>C</b> cam · <b>V</b> car · <b>L</b> launch · <b>Esc</b> pause';
+    keyHint.innerHTML = `<b>${drive}</b> drive · <b>${fk("gearP")} ${fk("gearR")} ${fk("gearN")} ${fk("gearD")}</b> gear · <b>${fk("gearM")}</b> M · <b>${fk("ignition")}</b> eng · <b>${fk("camera")}</b> cam`;
   }
 }
 function syncManualShifter() {
@@ -92,10 +292,8 @@ function syncManualShifter() {
   const show = state === "playing" && (mode === "roam" || mode === "challenge") && isClutch;
   if (hShifter) hShifter.classList.toggle("hidden", !show);
   if (clutchPedal) clutchPedal.classList.toggle("hidden", !isClutch);
-  if (ignBtn) {
-    ignBtn.classList.toggle("hidden", !show);
-    ignBtn.classList.toggle("stalled", !!car.stalled);
-  }
+  syncIgnBtn();
+  syncDrvBtn();
   if (antiStallBtn) {
     antiStallBtn.classList.toggle("hidden", !show);
     antiStallBtn.classList.toggle("on", !!car.antiStall);
@@ -103,7 +301,11 @@ function syncManualShifter() {
     antiStallBtn.title = car.antiStall ? "Easy Anti-Stall: ON (tap to turn off)" : "Easy Anti-Stall: OFF (tap to prevent stalling)";
   }
   if (hsClutchPill) hsClutchPill.classList.toggle("engaged", !!input.clutch || car.clutch >= 0.55);
-  if (hsStallPill) hsStallPill.classList.toggle("hidden", !car.stalled);
+  if (hsStallPill) {
+    const showPill = !!car.stalled || car.engineOn === false;
+    hsStallPill.classList.toggle("hidden", !showPill);
+    hsStallPill.textContent = car.stalled ? "STALLED · PRESS I" : "ENGINE OFF · PRESS I";
+  }
   const slot = car.gear === "D" ? String(car.gearIdx) : car.gear === "R" ? "R" : "N";
   for (const b of hsBtns) {
     const isAct = b.dataset.slot === slot;
@@ -1460,7 +1662,76 @@ const sound = (() => {
     ns.start(t);
     ns.stop(t + 0.2);
   }
-  return { wake, setMuted, isMuted: () => muted, setEngine, setSkid, stop, collision, success, pop: popNow, grind };
+  function starter() {
+    wake();
+    if (!ac) return;
+    const t = ac.currentTime;
+    // Starter motor cranking (~0.95s rhythmic chug-chug-chug)
+    const o = ac.createOscillator();
+    o.type = "sawtooth";
+    const f = ac.createBiquadFilter();
+    f.type = "bandpass";
+    f.frequency.setValueAtTime(340, t);
+    f.Q.value = 2.4;
+    const g = ac.createGain();
+    g.gain.setValueAtTime(0.001, t);
+    for (let i = 0; i < 6; i++) {
+      const s = t + i * 0.155;
+      g.gain.setValueAtTime(0.24, s);
+      g.gain.exponentialRampToValueAtTime(0.04, s + 0.11);
+      o.frequency.setValueAtTime(98 + i * 4, s);
+      o.frequency.linearRampToValueAtTime(126 + i * 6, s + 0.1);
+    }
+    // Catch flare thump at ~0.95s
+    o.frequency.setValueAtTime(75, t + 0.94);
+    o.frequency.exponentialRampToValueAtTime(165, t + 1.12);
+    o.frequency.exponentialRampToValueAtTime(92, t + 1.42);
+    g.gain.setValueAtTime(0.34, t + 0.94);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 1.45);
+    o.connect(f);
+    f.connect(g);
+    g.connect(master);
+    o.start(t);
+    o.stop(t + 1.48);
+  }
+  function shutdown() {
+    wake();
+    if (!ac) return;
+    const t = ac.currentTime;
+    const o = ac.createOscillator();
+    o.type = "triangle";
+    o.frequency.setValueAtTime(120, t);
+    o.frequency.exponentialRampToValueAtTime(28, t + 0.42);
+    const g = ac.createGain();
+    g.gain.setValueAtTime(0.28, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.45);
+    o.connect(g);
+    g.connect(master);
+    o.start(t);
+    o.stop(t + 0.48);
+  }
+  function stall() {
+    wake();
+    if (!ac) return;
+    const t = ac.currentTime;
+    const o = ac.createOscillator();
+    o.type = "sawtooth";
+    o.frequency.setValueAtTime(105, t);
+    o.frequency.setValueAtTime(72, t + 0.08);
+    o.frequency.exponentialRampToValueAtTime(24, t + 0.28);
+    const f = ac.createBiquadFilter();
+    f.type = "lowpass";
+    f.frequency.value = 320;
+    const g = ac.createGain();
+    g.gain.setValueAtTime(0.38, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.3);
+    o.connect(f);
+    f.connect(g);
+    g.connect(master);
+    o.start(t);
+    o.stop(t + 0.32);
+  }
+  return { wake, setMuted, isMuted: () => muted, setEngine, setSkid, stop, collision, success, pop: popNow, grind, starter, shutdown, stall };
 })();
 
 // ---------- Progress ----------
@@ -1663,6 +1934,7 @@ function showPaused() {
       <label>Seat height <input type="range" data-view="seat" min="-8" max="10" value="${view.seat}"></label>
       <label>Field of view <input type="range" data-view="fov" min="-10" max="12" value="${view.fov}"></label>
       <button class="btn btn-ghost" type="button" data-action="camera">Camera: ${CAM_NAMES[camMode]}</button>
+      <button class="btn btn-ghost" type="button" data-action="controls">Controls</button>
       <button class="btn btn-ghost" type="button" data-action="trans">Gearbox: ${(car.trans || (car.auto ? "auto" : "manual")) === "cvt" ? "CVT" : (car.trans || (car.auto ? "auto" : "manual")) === "auto" ? "Automatic" : "Manual"}</button>
       <button class="btn btn-ghost" type="button" data-action="menu">Back to menu</button>
     </div>
@@ -1781,21 +2053,10 @@ function cycleCamera() {
 }
 
 function toggleTransmission() {
-  const cur = car.trans || (car.auto ? "auto" : "manual");
-  car.trans = cur === "auto" ? "cvt" : cur === "cvt" ? "clutch" : "auto";
-  car.auto = car.trans === "auto";
-  if (car.trans === "cvt") {
-    car.cvtRatio = Math.max(0.58, Math.min(3.4, 3.1 - (Math.abs(car.v) / (150 / 3.6)) * 2.15));
-  } else if (car.trans === "clutch") {
-    if (car.gear === "P") { car.gear = "N"; car.gearIdx = 1; }
-    else if (car.gear === "D") car.gearIdx = Math.min(6, Math.max(1, car.gearIdx));
-  } else if (car.gear === "D") {
-    car.gearIdx = Math.min(6, Math.max(1, car.gearIdx));
-  }
-  if (car.trans !== "clutch") {
-    car.stalled = false;
-    input.clutch = false;
-  }
+  const cur = car.baseTrans || (car.trans === "cvt" || car.trans === "clutch" ? car.trans : "auto");
+  const next = cur === "auto" ? "cvt" : cur === "cvt" ? "clutch" : "auto";
+  setGearboxType(car, next);
+  if (next !== "clutch") input.clutch = false;
   syncUi();
   if (state === "paused") showPaused();
 }
@@ -1823,11 +2084,31 @@ function update(dt) {
   game.hitCooldown = Math.max(0, game.hitCooldown - dt);
   game.sparkCooldown = Math.max(0, (game.sparkCooldown || 0) - dt);
 
-  input.axis = tilt.on ? tilt.axis : view.mouse ? mouseAxis : 0;
+  input.axis = tilt.on ? tilt.axis : (steerMode !== "buttons" && Math.abs(uiSteerAxis) > 0.01) ? uiSteerAxis : view.mouse ? mouseAxis : 0;
   const prevGrind = car.grindEvent || 0;
   const prevJerk = car.jerkEvent || 0;
   stepCar(car, input, dt);
   if ((car.grindEvent || 0) > prevGrind + 0.05) { sound.grind(); flashGrind(); }
+  if (car.ignEvent === "stall") { sound.stall(); car.ignEvent = ""; syncIgnBtn(); }
+  else if (car.ignEvent === "start") { sound.starter(); car.ignEvent = ""; syncIgnBtn(); }
+  else if (car.ignEvent === "stop") { sound.shutdown(); car.ignEvent = ""; syncIgnBtn(); }
+  if (ignHolding) {
+    if (car.engineOn === false || state !== "playing") {
+      endIgnAction();
+    } else {
+      ignHoldTime += dt;
+      if (ignHoldTime >= 2.0) {
+        const res = stopEngine(car, true);
+        if (res.ok) { sound.shutdown(); car.ignEvent = ""; }
+        endIgnAction();
+        syncUi();
+      } else {
+        syncIgnBtn();
+      }
+    }
+  } else if ((car.cranking || 0) > 0) {
+    syncIgnBtn();
+  }
   if ((car.jerkEvent || 0) > prevJerk + 0.1) {
     game.shake = Math.max(game.shake, Math.min(0.22, car.jerkEvent * 0.2));
     sus.pitch.v += Math.min(0.42, car.jerkEvent * 0.35);
@@ -2129,8 +2410,9 @@ function updateVisuals(dt, now) {
 
   // Engine sound follows RPM. Tyre squeal also plays during a launch run.
   const active = state === "playing";
-  sound.setEngine(car.rpm, active, active ? car.throttle : 0, car.vehicleId);
-  sound.setSkid(active ? Math.max(car.slip, car.launchSlip || 0) : 0);
+  const engineLive = active && car.engineOn !== false && !car.stalled && (car.cranking || 0) <= 0;
+  sound.setEngine(car.rpm, engineLive, engineLive ? car.throttle : 0, car.vehicleId);
+  sound.setSkid(active ? Math.max(car.slip, car.launchSlip || 0, (car.wheelSpin || 0) * 0.75) : 0);
 }
 
 // ---------- Main loop ----------
@@ -2203,43 +2485,70 @@ const GEAR_KEYS = { r: "R", n: "N", p: "P", g: "D" };
 
 window.addEventListener("keydown", (e) => {
   const k = e.key.toLowerCase();
-  if (k === "arrowleft" || k === "arrowright" || k === "arrowup" || k === "arrowdown" || k === " ") e.preventDefault();
-  sound.wake();
-  input.gasAmt = input.brakeAmt = 1; // keys are full pedal
-  if (k === "w" || k === "arrowup") input.up = true;
-  if (k === "s" || k === "arrowdown") input.down = true;
-  if (k === "a" || k === "arrowleft") input.left = true;
-  if (k === "d" || k === "arrowright") input.right = true;
-  if (k === " ") input.hand = true;
-  if (k === "shift") input.clutch = true;
-  if (k === "b") look.back = true;
-
-  if (k === "f" && !e.repeat) { toggleFullscreen(); return; }
+  if (editingLayout) {
+    if (k === "escape") exitLayoutEditor(false);
+    return;
+  }
+  if (listeningAction) {
+    e.preventDefault();
+    if (k === "escape") { listeningAction = null; renderKeyList(); return; }
+    const res = rebindKey(keys, listeningAction, k, false);
+    if (res.ok) {
+      keys = res.keys;
+      saveKeys(keys);
+      listeningAction = null;
+      pendingSwap = null;
+      if (conflictEl) conflictEl.classList.add("hidden");
+      renderKeyList();
+      updateKeyHint();
+    } else if (res.reason === "conflict") {
+      pendingSwap = { actionId: listeningAction, newKey: k };
+      if (conflictMsg) conflictMsg.textContent = `${formatKey(k)} is already bound to "${res.conflictLabel}". Swap?`;
+      if (conflictEl) conflictEl.classList.remove("hidden");
+      listeningAction = null;
+      renderKeyList();
+    }
+    return;
+  }
   if (k === "escape") {
+    if (ctrlModal && !ctrlModal.classList.contains("hidden")) { closeControlsModal(); return; }
     if (document.fullscreenElement) { document.exitFullscreen().catch(() => {}); return; }
     if (state === "playing") pauseGame();
     else if (state === "paused") resumeGame();
     return;
   }
+  if (ctrlModal && !ctrlModal.classList.contains("hidden")) return;
+  if (k === "arrowleft" || k === "arrowright" || k === "arrowup" || k === "arrowdown" || k === " ") e.preventDefault();
+  sound.wake();
+  input.gasAmt = input.brakeAmt = 1; // keys are full pedal
+  if (matchActionKey(keys, "gas", k)) input.up = true;
+  if (matchActionKey(keys, "brake", k)) input.down = true;
+  if (matchActionKey(keys, "left", k)) input.left = true;
+  if (matchActionKey(keys, "right", k)) input.right = true;
+  if (matchActionKey(keys, "hand", k)) input.hand = true;
+  if (matchActionKey(keys, "clutch", k)) input.clutch = true;
+  if (matchActionKey(keys, "lookBack", k)) look.back = true;
+
+  if (matchActionKey(keys, "fullscreen", k) && !e.repeat) { toggleFullscreen(); return; }
   if (k === "enter" && !e.repeat) {
     const primary = panel.querySelector(".btn:not(.btn-ghost):not([disabled])");
     if (primary && (state === "menu" || state === "paused" || state === "complete")) primary.click();
     return;
   }
   if (state !== "playing" || e.repeat) return;
-  if (k === "c") cycleCamera();
+  if (matchActionKey(keys, "camera", k)) cycleCamera();
   if (k === "t") cycleTimeOfDay();
   if (k === "v") cycleVehicle();
-  else if (k === "l") toggleLaunch();
+  else if (matchActionKey(keys, "launch", k)) toggleLaunch();
   else if (k === "z") setSignal(-1);
   else if (k === "x") setSignal(1);
-  else if (k === "i") { if (restartEngine(car)) { sound.wake(); syncUi(); } }
-  else if (k === "m" && car.trans !== "clutch") {
+  else if (matchActionKey(keys, "ignition", k)) { beginIgnAction(); }
+  else if (matchActionKey(keys, "gearM", k) && car.trans !== "clutch") {
     const slot = activeSlot();
     setGear(car, slot === "M" ? "D" : "M");
     syncUi();
   }
-  else if (k === "e") {
+  else if (matchActionKey(keys, "shiftUp", k)) {
     if (car.trans === "clutch") {
       const ok = shiftUp(car, input.clutch);
       if (!ok && (car.grindEvent || 0) > 0.2) { sound.grind(); flashGrind(); }
@@ -2249,7 +2558,7 @@ window.addEventListener("keydown", (e) => {
     }
     syncUi();
   }
-  else if (k === "q") {
+  else if (matchActionKey(keys, "shiftDown", k)) {
     if (car.trans === "clutch") {
       const ok = shiftDown(car, input.clutch);
       if (!ok && (car.grindEvent || 0) > 0.2) { sound.grind(); flashGrind(); }
@@ -2265,23 +2574,30 @@ window.addEventListener("keydown", (e) => {
     else if (res.overRev) { game.shake = Math.max(game.shake, 0.18); sus.pitch.v += 0.35; }
     syncUi();
   }
-  else if (car.trans === "clutch" && (k === "r" || k === "n")) {
-    const res = selectHPattern(car, k.toUpperCase(), input.clutch);
+  else if (car.trans === "clutch" && (matchActionKey(keys, "gearR", k) || matchActionKey(keys, "gearN", k))) {
+    const slot = matchActionKey(keys, "gearR", k) ? "R" : "N";
+    const res = selectHPattern(car, slot, input.clutch);
     if (!res.ok) { sound.grind(); flashGrind(); }
     syncUi();
   }
-  else if (GEAR_KEYS[k] && car.trans !== "clutch") { setGear(car, GEAR_KEYS[k]); syncUi(); }
+  else if (car.trans !== "clutch") {
+    if (matchActionKey(keys, "gearP", k)) { setGear(car, "P"); syncUi(); }
+    else if (matchActionKey(keys, "gearR", k)) { setGear(car, "R"); syncUi(); }
+    else if (matchActionKey(keys, "gearN", k)) { setGear(car, "N"); syncUi(); }
+    else if (matchActionKey(keys, "gearD", k)) { setGear(car, "D"); syncUi(); }
+  }
 });
 
 window.addEventListener("keyup", (e) => {
   const k = e.key.toLowerCase();
-  if (k === "w" || k === "arrowup") input.up = false;
-  if (k === "s" || k === "arrowdown") input.down = false;
-  if (k === "a" || k === "arrowleft") input.left = false;
-  if (k === "d" || k === "arrowright") input.right = false;
-  if (k === " ") input.hand = false;
-  if (k === "shift") input.clutch = false;
-  if (k === "b") look.back = false;
+  if (matchActionKey(keys, "gas", k)) input.up = false;
+  if (matchActionKey(keys, "brake", k)) input.down = false;
+  if (matchActionKey(keys, "left", k)) input.left = false;
+  if (matchActionKey(keys, "right", k)) input.right = false;
+  if (matchActionKey(keys, "hand", k)) input.hand = false;
+  if (matchActionKey(keys, "clutch", k)) input.clutch = false;
+  if (matchActionKey(keys, "ignition", k)) endIgnAction();
+  if (matchActionKey(keys, "lookBack", k)) look.back = false;
 });
 
 window.addEventListener("blur", clearInput);
@@ -2414,6 +2730,7 @@ panel.addEventListener("click", (e) => {
   } else if (act === "next") startChallenge(levelIndex + 1);
   else if (act === "camera") cycleCamera();
   else if (act === "trans") toggleTransmission();
+  else if (act === "controls") openControlsModal("keys");
 });
 
 pauseBtn.addEventListener("click", () => {
@@ -2424,7 +2741,25 @@ pauseBtn.addEventListener("click", () => {
 camBtn.addEventListener("click", () => { camBtn.blur(); if (state === "playing" || state === "paused") cycleCamera(); });
 lcBtn.addEventListener("click", () => { lcBtn.blur(); sound.wake(); toggleLaunch(); });
 transBtn.addEventListener("click", () => { transBtn.blur(); toggleTransmission(); });
-if (ignBtn) ignBtn.addEventListener("click", () => { ignBtn.blur(); if (restartEngine(car)) { sound.wake(); syncUi(); } });
+if (ignBtn) {
+  ignBtn.addEventListener("pointerdown", (e) => { e.preventDefault(); ignBtn.blur(); beginIgnAction(); });
+  for (const ev of ["pointerup", "pointercancel", "pointerleave"]) ignBtn.addEventListener(ev, endIgnAction);
+  ignBtn.addEventListener("contextmenu", (e) => e.preventDefault());
+}
+if (drvBtn) {
+  try {
+    const savedDrv = localStorage.getItem("neondrift_drv");
+    if (savedDrv === "fwd" || savedDrv === "rwd" || savedDrv === "awd") car.drivetrain = savedDrv;
+  } catch (e) { /* ignore */ }
+  syncDrvBtn();
+  drvBtn.addEventListener("click", () => {
+    drvBtn.blur();
+    const cur = car.drivetrain || "fwd";
+    car.drivetrain = cur === "fwd" ? "rwd" : cur === "rwd" ? "awd" : "fwd";
+    try { localStorage.setItem("neondrift_drv", car.drivetrain); } catch (e) { /* ignore */ }
+    syncDrvBtn();
+  });
+}
 if (antiStallBtn) {
   try { car.antiStall = localStorage.getItem("neondrift_antistall") === "1"; } catch (e) { /* ignore */ }
   antiStallBtn.addEventListener("click", () => {
@@ -2592,3 +2927,156 @@ async function setTilt(on) {
   document.body.classList.toggle("tilting", ok);
 }
 tiltBtn.addEventListener("click", () => { tiltBtn.blur(); setTilt(!tilt.on); });
+
+
+// ---------- Controls Modal, Steering Modes & Touch Layout Editor Wiring ----------
+if (ctrlClose) ctrlClose.addEventListener("click", closeControlsModal);
+document.querySelectorAll(".ctrl-tab[data-ctab]").forEach((btn) => {
+  btn.addEventListener("click", () => openControlsModal(btn.dataset.ctab));
+});
+if (swapBtn) swapBtn.addEventListener("click", () => {
+  if (!pendingSwap) return;
+  const res = rebindKey(keys, pendingSwap.actionId, pendingSwap.newKey, true);
+  if (res.ok) { keys = res.keys; saveKeys(keys); updateKeyHint(); }
+  pendingSwap = null;
+  if (conflictEl) conflictEl.classList.add("hidden");
+  renderKeyList();
+});
+if (cancelSwapBtn) cancelSwapBtn.addEventListener("click", () => {
+  pendingSwap = null;
+  if (conflictEl) conflictEl.classList.add("hidden");
+});
+if (keysResetBtn) keysResetBtn.addEventListener("click", () => {
+  keys = resetKeys();
+  saveKeys(keys);
+  pendingSwap = null;
+  if (conflictEl) conflictEl.classList.add("hidden");
+  renderKeyList();
+  updateKeyHint();
+});
+document.querySelectorAll(".sm-btn[data-steer]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    steerMode = btn.dataset.steer;
+    saveSteerMode(steerMode);
+    uiSteerAxis = 0;
+    applySteerMode();
+  });
+});
+if (editLayoutBtn) editLayoutBtn.addEventListener("click", enterLayoutEditor);
+if (layoutResetBtn) layoutResetBtn.addEventListener("click", () => {
+  activeLayout = defaultLayout();
+  saveLayout(currentOrient(), activeLayout);
+  applyLayout(activeLayout);
+});
+if (ltSave) ltSave.addEventListener("click", () => exitLayoutEditor(true));
+if (ltCancel) ltCancel.addEventListener("click", () => exitLayoutEditor(false));
+if (ltReset) ltReset.addEventListener("click", () => {
+  if (!editingLayout) return;
+  layoutDraft = defaultLayout();
+  applyLayout(layoutDraft);
+  if (selectedLayoutId) selectLayoutItem(selectedLayoutId);
+  checkLayoutOverlaps();
+});
+if (ltScale) ltScale.addEventListener("input", () => {
+  if (!editingLayout || !selectedLayoutId || !layoutDraft) return;
+  layoutDraft[selectedLayoutId].scale = Number(ltScale.value) / 100;
+  applyLayout(layoutDraft);
+  checkLayoutOverlaps();
+});
+if (ltOpacity) ltOpacity.addEventListener("input", () => {
+  if (!editingLayout || !selectedLayoutId || !layoutDraft) return;
+  layoutDraft[selectedLayoutId].opacity = Number(ltOpacity.value) / 100;
+  applyLayout(layoutDraft);
+});
+
+// Drag every [data-layout-id] element when in Edit Layout mode
+document.querySelectorAll("[data-layout-id]").forEach((el) => {
+  let dragging = false, ptrId = null, startX = 0, startY = 0, origDx = 0, origDy = 0, baseRect = null;
+  el.addEventListener("pointerdown", (e) => {
+    if (!editingLayout) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const id = el.dataset.layoutId;
+    selectLayoutItem(id);
+    dragging = true;
+    ptrId = e.pointerId;
+    startX = e.clientX;
+    startY = e.clientY;
+    origDx = layoutDraft[id].dx;
+    origDy = layoutDraft[id].dy;
+    const r = el.getBoundingClientRect();
+    baseRect = { left: r.left - origDx, right: r.right - origDx, top: r.top - origDy, bottom: r.bottom - origDy };
+    try { el.setPointerCapture(ptrId); } catch (err) { /* ignore */ }
+  });
+  el.addEventListener("pointermove", (e) => {
+    if (!dragging || e.pointerId !== ptrId || !editingLayout) return;
+    e.preventDefault();
+    const id = el.dataset.layoutId;
+    const rawDx = snapToGrid(origDx + (e.clientX - startX));
+    const rawDy = snapToGrid(origDy + (e.clientY - startY));
+    const clamped = clampOffset(rawDx, rawDy, baseRect, window.innerWidth, window.innerHeight);
+    layoutDraft[id].dx = clamped.dx;
+    layoutDraft[id].dy = clamped.dy;
+    applyLayout(layoutDraft);
+    checkLayoutOverlaps();
+  });
+  const end = () => { dragging = false; ptrId = null; };
+  for (const ev of ["pointerup", "pointercancel", "lostpointercapture"]) el.addEventListener(ev, end);
+});
+
+// On-screen Steering Wheel drag
+if (steerWheelEl) {
+  let ptrId = null, lastAngle = 0, curDeg = 0;
+  const ring = steerWheelEl.querySelector(".sw-ring");
+  const ang = (e) => {
+    const r = steerWheelEl.getBoundingClientRect();
+    return Math.atan2(e.clientY - (r.top + r.height / 2), e.clientX - (r.left + r.width / 2)) * (180 / Math.PI);
+  };
+  steerWheelEl.addEventListener("pointerdown", (e) => {
+    if (editingLayout) return;
+    e.preventDefault();
+    sound.wake();
+    ptrId = e.pointerId;
+    lastAngle = ang(e);
+    try { steerWheelEl.setPointerCapture(ptrId); } catch (err) { /* ignore */ }
+  });
+  steerWheelEl.addEventListener("pointermove", (e) => {
+    if (e.pointerId !== ptrId || editingLayout) return;
+    let delta = ang(e) - lastAngle;
+    if (delta > 180) delta -= 360;
+    if (delta < -180) delta += 360;
+    lastAngle = ang(e);
+    curDeg = Math.max(-135, Math.min(135, curDeg + delta));
+    uiSteerAxis = curDeg / 135;
+    if (ring) ring.style.transform = `rotate(${curDeg}deg)`;
+    steerWheelEl.setAttribute("aria-valuenow", String(Math.round(uiSteerAxis * 100)));
+  });
+  const release = (e) => {
+    if (e.pointerId !== ptrId) return;
+    ptrId = null; curDeg = 0; uiSteerAxis = 0;
+    if (ring) ring.style.transform = "rotate(0deg)";
+    steerWheelEl.setAttribute("aria-valuenow", "0");
+  };
+  for (const ev of ["pointerup", "pointercancel", "lostpointercapture"]) steerWheelEl.addEventListener(ev, release);
+}
+
+// On-screen Steering Slider
+if (steerRangeEl) {
+  steerRangeEl.addEventListener("input", () => {
+    if (editingLayout) return;
+    uiSteerAxis = Number(steerRangeEl.value) / 100;
+  });
+  const center = () => { steerRangeEl.value = "0"; uiSteerAxis = 0; };
+  for (const ev of ["pointerup", "pointercancel", "change"]) steerRangeEl.addEventListener(ev, center);
+}
+
+// Re-apply orientation-specific layout on resize/rotate
+window.addEventListener("resize", () => {
+  if (editingLayout) return;
+  activeLayout = loadLayout(currentOrient());
+  applyLayout(activeLayout);
+});
+
+applySteerMode();
+applyLayout(activeLayout);
+updateKeyHint();
