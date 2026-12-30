@@ -2303,7 +2303,7 @@ function updateCamera(dt) {
       look.yaw *= Math.exp(-5 * dt);
       look.pitch *= Math.exp(-5 * dt);
     }
-    const ex = look.back ? 0.02 : 0.38, ey = 1.34 + view.seat / 100, ez = look.back ? -0.35 : -0.28;
+    const ex = look.back ? 0.02 : 0.38, ey = 1.34 + seatRise() + view.seat / 100, ez = look.back ? -0.35 : -0.28;
     const gNow = carGround();
     const slope = world && world.kind === "roam" && !inGarage(car.x, car.z) ? car.tilt ?? gNow.sx : gNow.sx;
     const body = new THREE.Quaternion().setFromEuler(new THREE.Euler(
@@ -2996,10 +2996,16 @@ function useModel(id) {
     setTimeout(() => { if (glbId === id && !glb) loadBox.hidden = true; }, 4000);
   });
 }
+// Taller cars seat the driver higher: cabin, hood and eye rise together.
+function seatRise() { return { innova: 0.18, hilux: 0.26 }[car.vehicleId] || 0; }
+const hoodY = player.hood.position.y;
 function syncModel(inCar) {
+  player.interior.position.y = seatRise();
+  player.hood.position.y = hoodY + seatRise();
   Object.assign(CAR, glb ? { hw: glb.hw, hl: glb.hl } : BASE_SIZE);
   for (const w of wheelSet) w.visible = !glb;
   if (!glb) return;
+  if (variantGroups[glbId]) variantGroups[glbId].visible = false;
   for (const part of civicBodyParts) part.visible = !!inCar && part === player.hood;
   glb.body.visible = !inCar;
   for (const w of glb.parts) {

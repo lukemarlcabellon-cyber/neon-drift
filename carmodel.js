@@ -1,5 +1,6 @@
 // GLB car bodies and the car selection screen.
 import * as THREE from "./vendor/three.module.min.js";
+import { mergeGeometries } from "./vendor/addons/BufferGeometryUtils.js";
 
 // Only cars listed here use a model; the rest keep the code-built body.
 export const MODELS = {
@@ -7,6 +8,21 @@ export const MODELS = {
     file: "honda_civic_sir-ii_eg_93.glb", bytes: 645716, yaw: Math.PI, length: 4.2, halfWidth: 0.88,
     paint: "Material_25", wheel: ["Material_56", "Material_47", "Material_48"],
     head: [0.6, 0.64], tail: [0.66, 0.79], rev: [0.46, 0.79], ind: [0.78, 0.62, 0.8, 0.79],
+  },
+  vios: {
+    file: "2007_toyota_vios_low_poly.glb", bytes: 3781200, yaw: 0, length: 4.4, halfWidth: 0.88,
+    paint: "material_10", spin: /^(RIM|TYRE)_[LR][FR]/, hub: /^WHEEL_/,
+    head: [0.62, 0.7], tail: [0.58, 0.92], rev: [0.42, 0.92], ind: [0.74, 0.68, 0.71, 0.92],
+  },
+  innova: {
+    file: "2017_toyota_innova.glb", bytes: 2969816, yaw: 0, length: 4.75, halfWidth: 0.93,
+    paint: "Skin", spin: /^(FL|FR|RL|RR)\d*_\d+$/,
+    head: [0.66, 0.85], tail: [0.7, 1.1], rev: [0.54, 1.1], ind: [0.78, 0.85, 0.74, 1.25],
+  },
+  hilux: {
+    file: "toyota_hilux_low_poly.glb", bytes: 708856, yaw: Math.PI, length: 5.1, halfWidth: 0.95,
+    paint: "Material_126", paintDark: true, spin: /^Cylinder0[2567]$/,
+    head: [0.68, 0.95], tail: [0.75, 0.95], rev: [0.75, 0.82], ind: [0.78, 0.95, 0.75, 1.08],
   },
 };
 const cache = new Map();
@@ -26,11 +42,39 @@ export function loadCar(id, player, onProgress) {
   return cache.get(id);
 }
 
+function mergeByMaterial(root) {
+  const groups = new Map(), inv = root.matrixWorld.clone().invert();
+  root.traverse((o) => {
+    if (!o.isMesh) return;
+    const key = o.material.uuid + Object.keys(o.geometry.attributes).sort() + !!o.geometry.index + (o.matrixWorld.determinant() < 0);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(o);
+  });
+  for (const meshes of groups.values()) {
+    if (meshes.length < 2 || meshes[0].matrixWorld.determinant() < 0) continue;
+    const geos = meshes.map((o) => o.geometry.clone().applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld)));
+    const merged = mergeGeometries(geos);
+    if (!merged) continue;
+    const mesh = new THREE.Mesh(merged, meshes[0].material);
+    mesh.castShadow = true;
+    for (const o of meshes) o.removeFromParent();
+    root.add(mesh);
+  }
+}
+
 export function prepare(src, cfg, player) {
   const fit = new THREE.Group();
   fit.add(src);
   fit.rotation.y = cfg.yaw;
   fit.updateMatrixWorld(true);
+  // Drop stray objects parked far from the car (the Vios file has two).
+  const strays = [];
+  src.traverse((o) => {
+    if (!o.isMesh) return;
+    const b = new THREE.Box3().setFromObject(o, true);
+    if (b.getSize(new THREE.Vector3()).length() > 20 && b.getCenter(new THREE.Vector3()).length() > 50) strays.push(o);
+  });
+  for (const o of strays) o.removeFromParent();
   let box = new THREE.Box3().setFromObject(fit, true);
   fit.scale.setScalar(cfg.length / (box.max.z - box.min.z));
   fit.updateMatrixWorld(true);
@@ -39,7 +83,8 @@ export function prepare(src, cfg, player) {
   fit.position.set(-c.x, -box.min.y, -c.z); // centred, tyres on the ground
   fit.updateMatrixWorld(true);
 
-  const wheelParts = [[], [], [], []];
+  const wheelParts = [[], [], [], []], hubParts = [[], [], [], []];
+  const under = (o, re) => { for (; o && o !== fit; o = o.parent) if (re && re.test(o.name)) return true; return false; };
   let paint = null;
   fit.traverse((o) => {
     if (!o.isMesh) return;
@@ -48,9 +93,10 @@ export function prepare(src, cfg, player) {
     if (m.transparent && m.opacity > 0.9) { m.transparent = false; m.depthWrite = true; m.alphaTest = 0.3; }
     if (m.emissive) m.emissive.setHex(0); // lamps are driven by the game
     if (m.name === cfg.paint) paint = m;
-    if (cfg.wheel.includes(m.name)) {
+    const spins = cfg.wheel ? cfg.wheel.includes(m.name) : under(o, cfg.spin);
+    if (spins || under(o, cfg.hub)) {
       const p = new THREE.Box3().setFromObject(o, true).getCenter(new THREE.Vector3());
-      wheelParts[(p.z > 0 ? 0 : 2) + (p.x > 0 ? 0 : 1)].push(o);
+      (spins ? wheelParts : hubParts)[(p.z > 0 ? 0 : 2) + (p.x > 0 ? 0 : 1)].push(o);
     }
   });
   if (wheelParts.some((w) => !w.length)) throw new Error("wheels not found");
@@ -61,8 +107,15 @@ export function prepare(src, cfg, player) {
     cv.width = img.width; cv.height = img.height;
     const x = cv.getContext("2d");
     x.drawImage(img, 0, 0);
-    x.globalCompositeOperation = "source-in";
-    x.fillStyle = "#fff"; x.fillRect(0, 0, cv.width, cv.height);
+    if (cfg.paintDark) {
+      // Black body in a shared texture: whiten only the dark pixels, keep badges and trim.
+      const px = x.getImageData(0, 0, cv.width, cv.height), p = px.data;
+      for (let i = 0; i < p.length; i += 4) if (p[i] + p[i + 1] + p[i + 2] < 120) p[i] = p[i + 1] = p[i + 2] = 235;
+      x.putImageData(px, 0, 0);
+    } else {
+      x.globalCompositeOperation = "source-in";
+      x.fillStyle = "#fff"; x.fillRect(0, 0, cv.width, cv.height);
+    }
     const t = paint.map.clone();
     t.source = new THREE.Source(cv);
     t.needsUpdate = true;
@@ -79,17 +132,29 @@ export function prepare(src, cfg, player) {
     pivot.add(roll);
     pivot.updateMatrixWorld(true);
     for (const o of parts) roll.attach(o);
+    for (const o of hubParts[i]) pivot.attach(o); // calipers steer but do not spin
     wheels.add(pivot);
     return { pivot, roll, front: i < 2, r: (b.max.y - b.min.y) / 2, y: pivot.position.y };
   });
+  // Stand the car on its tyres, then merge same-material pieces to cut draw calls.
+  const floor = Math.min(...list.map((w) => w.y - w.r));
+  for (const w of list) { w.y -= floor; w.pivot.position.y = w.y; }
+  fit.position.y -= floor;
   body.add(fit);
+  body.updateMatrixWorld(true);
+  mergeByMaterial(fit);
+  body.updateMatrixWorld(true);
 
   // Lamps are laid onto the real bodywork by casting a ray at it from the front or rear.
   body.updateMatrixWorld(true);
   const ray = new THREE.Raycaster();
   const lamp = (x, y, end, w, h, mat) => {
-    ray.set(new THREE.Vector3(x, y, end * 6), new THREE.Vector3(0, 0, -end));
-    const hit = ray.intersectObject(fit, true)[0];
+    let hit;
+    for (let k = 1; k > 0.5 && !hit; k -= 0.07) {
+      ray.set(new THREE.Vector3(x * k, y, end * 6), new THREE.Vector3(0, 0, -end));
+      hit = ray.intersectObject(fit, true).find((h) => end * h.point.z > cfg.length * 0.3);
+    }
+    if (hit) x = hit.point.x;
     const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.02), mat);
     m.position.set(x, y, hit ? hit.point.z + end * 0.012 : end * cfg.length / 2);
     body.add(m);
