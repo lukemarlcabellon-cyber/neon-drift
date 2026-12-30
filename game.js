@@ -265,12 +265,17 @@ function enterLayoutEditor() {
   layoutDraft = JSON.parse(JSON.stringify(activeLayout));
   document.body.classList.add("editing-layout");
   touchControls.classList.remove("hidden");
+  overlay.classList.add("hidden"); // ensure CSS :has(.overlay:not(.hidden)) never hides controls
   if (clutchPedal) {
     clutchPedal.classList.remove("hidden");
     clutchPedal.classList.toggle("manual-only-preview", car.trans !== "clutch");
   }
-  if (autoShifter && car.trans !== "clutch") autoShifter.classList.remove("hidden");
-  if (hShifter && car.trans === "clutch") hShifter.classList.remove("hidden");
+  // Show EVERY button inside side-btns & BOTH gear selectors separately during edit mode
+  document.querySelectorAll(".side-btns .icon-btn").forEach((b) => {
+    if (b.classList.contains("hidden")) { b.dataset.wasHidden = "1"; b.classList.remove("hidden"); }
+  });
+  if (autoShifter) autoShifter.classList.remove("hidden");
+  if (hShifter) hShifter.classList.remove("hidden");
   if (layoutGrid) layoutGrid.classList.remove("hidden");
   if (layoutToolbar) layoutToolbar.classList.remove("hidden");
   applyLayout(layoutDraft);
@@ -291,8 +296,13 @@ function exitLayoutEditor(save) {
   if (clutchPedal) clutchPedal.classList.remove("manual-only-preview");
   if (layoutGrid) layoutGrid.classList.add("hidden");
   if (layoutToolbar) layoutToolbar.classList.add("hidden");
+  document.querySelectorAll(".side-btns .icon-btn[data-was-hidden]").forEach((b) => {
+    delete b.dataset.wasHidden;
+    b.classList.add("hidden");
+  });
   if (ltResizeHandle) ltResizeHandle.classList.add("hidden");
   applyLayout(activeLayout);
+  if (state === "paused") overlay.classList.remove("hidden");
   syncUi();
 }
 let grindFlashTimer = null;
@@ -1797,7 +1807,7 @@ function isUnlocked(i) {
 }
 
 // ---------- Game state ----------
-const input = { up: false, down: false, left: false, right: false, hand: false, launch: false, clutch: false };
+const input = { up: false, down: false, left: false, right: false, hand: false, launch: false, clutch: false, clutchAmt: 0 };
 const car = makeCar();
 let state = "menu"; // menu | levels | playing | paused | complete
 let mode = "challenge"; // roam | challenge
@@ -1886,6 +1896,7 @@ function toggleLaunch() {
 
 function clearInput() {
   input.left = input.right = input.up = input.down = input.hand = input.clutch = false;
+  input.clutchAmt = 0;
   document.querySelectorAll(".pedal").forEach((p) => p.style.setProperty("--fill", "0%"));
   look.back = false;
   look.id = null;
@@ -2147,7 +2158,15 @@ function update(dt) {
     game.shake = Math.max(game.shake, Math.min(0.22, car.jerkEvent * 0.2));
     sus.pitch.v += Math.min(0.42, car.jerkEvent * 0.35);
   }
-  if (car.trans === "clutch") syncManualShifter();
+  if (car.trans === "clutch") {
+    syncManualShifter();
+    if (clutchPedal && !editingLayout) {
+      clutchPedal.style.setProperty("--fill", `${Math.round((car.clutch || 0) * 100)}%`);
+    }
+    if ((car.shudder || 0) > 0.1) {
+      game.shake = Math.max(game.shake, car.shudder * 0.055);
+    }
+  }
   const hit = resolveCollisions(car, world);
   if (hit) {
     game.lastImpact = hit.impact;
@@ -2600,7 +2619,7 @@ window.addEventListener("keydown", (e) => {
   if (matchActionKey(keys, "left", k)) input.left = true;
   if (matchActionKey(keys, "right", k)) input.right = true;
   if (matchActionKey(keys, "hand", k)) input.hand = true;
-  if (matchActionKey(keys, "clutch", k)) input.clutch = true;
+  if (matchActionKey(keys, "clutch", k)) { input.clutch = true; input.clutchAmt = 1; }
   if (matchActionKey(keys, "lookBack", k)) look.back = true;
 
   if (matchActionKey(keys, "fullscreen", k) && !e.repeat) { toggleFullscreen(); return; }
@@ -2669,7 +2688,7 @@ window.addEventListener("keyup", (e) => {
   if (matchActionKey(keys, "left", k)) input.left = false;
   if (matchActionKey(keys, "right", k)) input.right = false;
   if (matchActionKey(keys, "hand", k)) input.hand = false;
-  if (matchActionKey(keys, "clutch", k)) input.clutch = false;
+  if (matchActionKey(keys, "clutch", k)) { input.clutch = false; input.clutchAmt = 0; }
   if (matchActionKey(keys, "ignition", k)) endIgnAction();
   if (matchActionKey(keys, "lookBack", k)) look.back = false;
 });
@@ -2703,22 +2722,23 @@ document.querySelectorAll(".tbtn[data-key]:not(.pedal)").forEach((btn) => {
 
 // Lever pedals: the higher the finger, the harder the press. Slide to adjust.
 document.querySelectorAll(".pedal").forEach((btn) => {
-  const key = btn.dataset.key, amt = key === "up" ? "gasAmt" : key === "down" ? "brakeAmt" : null;
+  const key = btn.dataset.key, amt = key === "up" ? "gasAmt" : key === "down" ? "brakeAmt" : key === "clutch" ? "clutchAmt" : null;
   let id = null;
   const press = (e) => {
     const r = btn.getBoundingClientRect();
-    const frac = Math.max(0.1, Math.min(1, (r.bottom - e.clientY) / (r.height * 0.7)));
+    const frac = Math.max(key === "clutch" ? 0 : 0.1, Math.min(1, (r.bottom - e.clientY) / (r.height * 0.85)));
     if (amt) input[amt] = frac;
-    input[key] = true;
+    input[key] = frac > 0.02;
     btn.classList.add("pressed");
-    btn.style.setProperty("--fill", `${Math.round((key === "clutch" ? 1 : frac) * 100)}%`);
+    btn.style.setProperty("--fill", `${Math.round(frac * 100)}%`);
   };
   const release = (e) => {
     if (e.pointerId !== id) return;
     id = null;
+    if (amt) input[amt] = 0;
     input[key] = false;
     btn.classList.remove("pressed");
-    btn.style.setProperty("--fill", "0%");
+    if (key !== "clutch") btn.style.setProperty("--fill", "0%");
   };
   btn.addEventListener("pointerdown", (e) => {
     if (editingLayout) return;

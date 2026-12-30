@@ -33,7 +33,7 @@ export function makeCar() {
     gear: "D", gearIdx: 1, rpm: IDLE_RPM, revRate: 0, auto: true, trans: "auto", baseTrans: "auto", cvtRatio: 2.6, vehicleId: "civic",
     drivetrain: "fwd", weightShift: 0, wheelSpin: 0, oversteer: 0,
     engineOn: true, cranking: 0, flareTimer: 0, ignEvent: "",
-    clutch: 0, stalled: false, antiStall: false, grindEvent: 0, jerkEvent: 0,
+    clutch: 0, shudder: 0, stalled: false, antiStall: false, grindEvent: 0, jerkEvent: 0,
     shiftCooldown: 0, throttle: 0, shiftBlip: 0, gas: 0, brakeAmt: 0, grip: TYRE_GRIP, slip: 0,
     t: 0, launchRun: false, launchHold: false, launchEnd: "", launchSlip: 0,
   };
@@ -54,6 +54,7 @@ export function placeCar(car, p) {
   car.gearIdx = 1;
   car.cvtRatio = 2.6;
   car.clutch = 0;
+  car.shudder = 0;
   car.stalled = false;
   car.engineOn = true;
   car.cranking = 0;
@@ -323,12 +324,13 @@ export function stepCar(car, input, dt) {
   const modeT0 = car.trans || (car.auto ? "auto" : "manual");
   const isClutchMode = modeT0 === "clutch";
   const prevClutch = car.clutch || 0;
-  const clutchTarget = isClutchMode ? (input.clutch ? 1 : 0) : 0;
-  // Pedal goes down fast (floor), comes up smoothly so players can feel the bite point.
-  car.clutch = moveToward(prevClutch, clutchTarget, (clutchTarget > prevClutch ? 9.5 : 3.2) * dt);
+  const analogTarget = isClutchMode ? (input.clutchAmt != null ? clamp01(input.clutchAmt) : (input.clutch ? 1 : 0)) : 0;
+  // Pedal presses fast, releases smoothly through the bite zone (even when finger/Shift lifts instantly)
+  car.clutch = moveToward(prevClutch, analogTarget, (analogTarget > prevClutch ? 10 : 2.1) * dt);
   const clutchDropRate = (prevClutch - car.clutch) / Math.max(dt, 1e-4);
-  // Engagement: 0 when clutch >= 0.62 (disengaged), rises smoothly through bite point 0.62 -> 0.25, 1 below 0.25.
-  const engage = isClutchMode ? clamp01((0.62 - car.clutch) / (0.62 - 0.25)) : 1;
+  // Bite zone: 35% to 65% pedal travel. Above 0.65 = disengaged (0), below 0.35 = fully engaged (1).
+  const engage = isClutchMode ? clamp01((0.65 - car.clutch) / (0.65 - 0.35)) : 1;
+  const inBiteZone = isClutchMode && car.clutch >= 0.35 && car.clutch <= 0.65;
   const fwd = car.gear === "D";
   const rev = car.gear === "R";
   const park = car.gear === "P";
@@ -442,20 +444,32 @@ export function stepCar(car, input, dt) {
   const top = topFor(car);
   const ratio = top > 0 ? clamp(Math.abs(car.v) / top, 0, 1) : 0;
   let rpmTarget;
-  // Manual clutch stall: releasing the clutch fast in gear at very low speed with little gas stalls the engine.
+  // Manual clutch bite-point shudder, stall, and high-RPM dump jolt/wheelspin
+  car.shudder = moveToward(car.shudder || 0, 0, 6 * dt);
   if (isClutchMode && !engineDead && (fwd || rev) && !hold && !car.launchRun) {
-    const lowSpeed = Math.abs(car.v) < (fwd ? 2.2 : 1.8);
-    const dumping = (clutchDropRate > 1.3 && engage > 0.42 && throttle < 0.22) ||
-                    (engage > 0.85 && Math.abs(car.v) < 0.9 && throttle < 0.08 && !input.up);
+    const lowSpeed = Math.abs(car.v) < (fwd ? 2.4 : 1.8);
+    // In bite zone without gas: slight shudder as engine lugs
+    if (inBiteZone && lowSpeed && throttle < 0.14) {
+      car.shudder = Math.max(car.shudder, 0.35 + 0.25 * (0.5 + 0.5 * Math.sin(car.t * 36)));
+    }
+    // High-RPM clutch dump: sudden release with high revs causes wheelspin burst + jolt!
+    if (clutchDropRate > 1.15 && engage > 0.35 && car.rpm > vIdle + 1800) {
+      car.wheelSpin = Math.max(car.wheelSpin || 0, 0.85);
+      car.jerkEvent = Math.max(car.jerkEvent || 0, 0.65);
+      car.v += (fwd ? 1 : -1) * 0.9;
+    }
+    const dumping = (clutchDropRate > 1.25 && analogTarget < 0.25 && engage > 0.45 && throttle < 0.2) ||
+                    (car.clutch < 0.25 && Math.abs(car.v) < 0.9 && throttle < 0.08 && !input.up);
     if (lowSpeed && dumping) {
       if (car.antiStall) {
         car.rpm = Math.max(car.rpm, vIdle + 180);
       } else {
         car.stalled = true;
         car.ignEvent = "stall";
+        car.shudder = 0.9;
         car.launchRun = false;
         car.launchHold = false;
-        car.jerkEvent = Math.max(car.jerkEvent || 0, 0.55);
+        car.jerkEvent = Math.max(car.jerkEvent || 0, 0.6);
       }
     }
   }
@@ -466,6 +480,9 @@ export function stepCar(car, input, dt) {
   } else if ((car.flareTimer || 0) > 0 && throttle < 0.05) {
     const flarePeak = spec.fuel === "diesel" ? 1150 : 1500;
     rpmTarget = vIdle + (flarePeak - vIdle) * (car.flareTimer / 0.55);
+  } else if (inBiteZone && (fwd || rev) && throttle < 0.14 && Math.abs(car.v) < 2.2) {
+    // Engine lugs under bite load without gas: RPM dips below idle with subtle pulse
+    rpmTarget = Math.max(420, vIdle - 190 * engage + Math.sin(car.t * 34) * 35);
   } else if (freeRev) {
     rpmTarget = vIdle + throttle * vSpan;
   } else if (isCvt) {
@@ -487,7 +504,8 @@ export function stepCar(car, input, dt) {
     if (throttle > 0 && ratio < 1) rpmTarget = Math.max(rpmTarget, vIdle + (1 - ratio) * vSpan * (car.gearIdx === 1 ? 0.36 : 0.12));
   }
   if (hold) rpmTarget = spec.launchRpm + Math.sin(car.t * 30) * 50;
-  rpmTarget = (car.engineOn === false || car.stalled) ? 0 : (car.cranking || 0) > 0 ? rpmTarget : clamp(rpmTarget, vIdle, vRed + 70);
+  const rpmFloor = (inBiteZone && (fwd || rev) && throttle < 0.14 && Math.abs(car.v) < 2.2) ? 420 : vIdle;
+  rpmTarget = (car.engineOn === false || car.stalled) ? 0 : (car.cranking || 0) > 0 ? rpmTarget : clamp(rpmTarget, rpmFloor, vRed + 70);
   if (throttle > 0 && !hold && rpmTarget > vRed - 110) {
     rpmTarget = vRed - 280 + 520 * (0.5 + 0.5 * Math.sin(car.t * (spec.fuel === "diesel" ? 18 : 28)));
   }
@@ -555,7 +573,7 @@ export function stepCar(car, input, dt) {
 
   // Creep: in D or R the car rolls gently (about 6 km/h) with no pedals pressed.
   const dir = fwd ? 1 : rev ? -1 : 0;
-  const creeping = dir !== 0 && !engineDead && !brake && !input.hand && (!isClutchMode || engage > 0.45);
+  const creeping = dir !== 0 && !engineDead && !brake && !input.hand && (!isClutchMode || engage > 0.12);
   if (creeping && car.v * dir < 1.7) car.v += dir * 1.2 * dt;
 
   // Brakes, handbrake, rolling friction and air drag.

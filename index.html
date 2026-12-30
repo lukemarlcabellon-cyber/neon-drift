@@ -46,7 +46,7 @@
         <div><span>MODE</span><strong id="pf-mode">HI · CH</strong></div>
       </div>
 
-      <div class="side-btns" data-layout-id="sideBtns">
+      <div class="side-btns" data-layout-id="sideBtns" data-edit-label="Side Btns">
         <button class="icon-btn hidden" id="pause-btn" type="button" aria-label="Pause">II</button>
         <button class="icon-btn" id="cam-btn" type="button" aria-label="Change camera" title="Camera (C)">CAM</button>
         <button class="icon-btn hidden" id="lc-btn" type="button" aria-label="Launch control" title="Launch control (L)">LC</button>
@@ -65,7 +65,7 @@
       </div>
 
       <!-- Part 1: Vertical Automatic Gear Selector (tap or drag, right side) -->
-      <div class="auto-shifter hidden" id="auto-shifter" data-layout-id="autoShifter" aria-label="Automatic gear selector">
+      <div class="auto-shifter hidden" id="auto-shifter" data-layout-id="autoShifter" data-edit-label="Auto P/R/N/D/M" aria-label="Automatic gear selector">
         <div class="auto-m-steps" id="auto-m-steps">
           <button class="ash-step" id="ash-plus" type="button" data-shift="up" aria-label="Shift up (+)">+</button>
           <button class="ash-step" id="ash-minus" type="button" data-shift="down" aria-label="Shift down (-)">−</button>
@@ -82,7 +82,7 @@
       </div>
 
       <!-- Part 2: Manual H-Pattern Shifter (1 3 5 top, N middle, 2 4 6 R bottom) -->
-      <div class="h-shifter hidden" id="h-shifter" data-layout-id="hShifter" aria-label="Manual H-pattern shifter">
+      <div class="h-shifter hidden" id="h-shifter" data-layout-id="hShifter" data-edit-label="H-Shifter" aria-label="Manual H-pattern shifter">
         <div class="hs-grid">
           <div class="hs-gate" aria-hidden="true"></div>
           <button class="hs-btn" data-slot="1" type="button" style="grid-area:g1" aria-label="Gear 1">1</button>
@@ -101,7 +101,7 @@
       </div>
 
       <div class="touch-controls hidden" id="touch-controls">
-        <div class="tc-group tc-steer" data-layout-id="steer">
+        <div class="tc-group tc-steer" data-layout-id="steer" data-edit-label="Steering">
           <div class="steer-buttons" id="steer-buttons">
             <button class="tbtn tbtn-wide" data-key="left" type="button" aria-label="Steer left">◀</button>
             <button class="tbtn tbtn-wide" data-key="right" type="button" aria-label="Steer right">▶</button>
@@ -120,16 +120,16 @@
         </div>
         <div class="tc-group tc-pedals">
           <div class="tc-row">
-            <div class="tc-shift-pair" data-layout-id="shiftRow">
+            <div class="tc-shift-pair" data-layout-id="shiftRow" data-edit-label="Q / E">
               <button class="tbtn tbtn-small" data-shift="down" type="button" aria-label="Shift down">Q</button>
               <button class="tbtn tbtn-small" data-shift="up" type="button" aria-label="Shift up">E</button>
             </div>
-            <button class="tbtn tbtn-small" data-layout-id="hand" data-key="hand" type="button" aria-label="Handbrake">HB</button>
+            <button class="tbtn tbtn-small" data-layout-id="hand" data-edit-label="HB" data-key="hand" type="button" aria-label="Handbrake">HB</button>
           </div>
           <div class="tc-row">
-            <button class="tbtn pedal pedal-clutch hidden" id="clutch-pedal" data-layout-id="clutch" data-key="clutch" type="button" aria-label="Clutch">CLT</button>
-            <button class="tbtn pedal pedal-brake" data-layout-id="brake" data-key="down" type="button" aria-label="Brake">BRK</button>
-            <button class="tbtn pedal pedal-gas" data-layout-id="gas" data-key="up" type="button" aria-label="Accelerate">GAS</button>
+            <button class="tbtn pedal pedal-clutch hidden" id="clutch-pedal" data-layout-id="clutch" data-edit-label="Clutch (M)" data-key="clutch" type="button" aria-label="Clutch">CLT</button>
+            <button class="tbtn pedal pedal-brake" data-layout-id="brake" data-edit-label="Brake" data-key="down" type="button" aria-label="Brake">BRK</button>
+            <button class="tbtn pedal pedal-gas" data-layout-id="gas" data-edit-label="Gas" data-key="up" type="button" aria-label="Accelerate">GAS</button>
           </div>
         </div>
       </div>
