@@ -148,27 +148,41 @@ export function prepare(src, cfg, player) {
   // Lamps are laid onto the real bodywork by casting a ray at it from the front or rear.
   body.updateMatrixWorld(true);
   const ray = new THREE.Raycaster();
+  const surface = (x, y, end) => {
+    ray.set(new THREE.Vector3(x, y, end * 6), new THREE.Vector3(0, 0, -end));
+    return ray.intersectObject(fit, true).find((h) => end * h.point.z > cfg.length * 0.3)?.point;
+  };
+  // A thin skin of points laid on the bodywork; parts that miss the car are simply left out.
   const lamp = (x, y, end, w, h, mat) => {
-    let hit;
-    for (let k = 1; k > 0.5 && !hit; k -= 0.07) {
-      ray.set(new THREE.Vector3(x * k, y, end * 6), new THREE.Vector3(0, 0, -end));
-      hit = ray.intersectObject(fit, true).find((h) => end * h.point.z > cfg.length * 0.3);
+    for (let k = 0; k < 6 && !surface(x, y, end); k++) x *= 0.95;
+    const NX = 8, NY = 4, pts = [], pos = [];
+    for (let j = 0; j <= NY; j++) for (let i = 0; i <= NX; i++) {
+      pts.push(surface(x + (i / NX - 0.5) * w, y + (j / NY - 0.5) * h, end));
     }
-    if (hit) x = hit.point.x;
-    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.02), mat);
-    m.position.set(x, y, hit ? hit.point.z + end * 0.012 : end * cfg.length / 2);
-    body.add(m);
+    const tri = (...t) => {
+      const v = t.map((i) => pts[i]);
+      if (v.some((p) => !p) || Math.max(...v.map((p) => p.z)) - Math.min(...v.map((p) => p.z)) > 0.2) return;
+      for (const p of v) pos.push(p.x, p.y, p.z + end * 0.008);
+    };
+    for (let j = 0; j < NY; j++) for (let i = 0; i < NX; i++) {
+      const a = j * (NX + 1) + i, b = a + 1, c = a + NX + 1, d = c + 1;
+      tri(a, b, d); tri(a, d, c);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+    mat.side = THREE.DoubleSide;
+    body.add(new THREE.Mesh(geo, mat));
   };
   const head = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.7, 1.65, 1.45) });
   for (const s of [1, -1]) { // +x is the car's left
     const ind = s > 0 ? player.indLeftMat : player.indRightMat;
-    lamp(s * cfg.head[0], cfg.head[1], 1, 0.2, 0.06, head);
-    lamp(s * cfg.tail[0], cfg.tail[1], -1, 0.2, 0.09, player.tailMat);
+    lamp(s * cfg.head[0], cfg.head[1], 1, 0.3, 0.09, head);
+    lamp(s * cfg.tail[0], cfg.tail[1], -1, 0.22, 0.1, player.tailMat);
     lamp(s * cfg.rev[0], cfg.rev[1], -1, 0.11, 0.07, player.revMat);
     lamp(s * cfg.ind[0], cfg.ind[1], 1, 0.08, 0.06, ind);
     lamp(s * cfg.ind[2], cfg.ind[3], -1, 0.07, 0.09, ind);
   }
-  return { root, body, wheels, parts: list, paint, hl: cfg.length / 2, hw: cfg.halfWidth };
+  return { root, body, wheels, parts: list, paint, head, hl: cfg.length / 2, hw: cfg.halfWidth };
 }
 
 const PAINTS = ["#c8102e", "#e6ecf5", "#1b1d24", "#8b93a3", "#1f5fd0", "#ffb000", "#1f9d63", "#5ef2ff"];

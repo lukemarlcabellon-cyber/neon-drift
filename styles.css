@@ -1189,3 +1189,7 @@ body.editing-layout #clutch-pedal {
   font: 900 0.8rem "Orbitron", sans-serif; transition: left 0.08s, top 0.08s;
 }
 .hs-knob.dragging { transition: none; }
+
+/* Headlight switch and high beam: left side, clear of the gear shifter */
+.side-btns.light-btns, body.pc .side-btns.light-btns { top: 110px; left: calc(10px + env(safe-area-inset-left, 0px)); right: auto; }
+.light-btns .icon-btn { font-size: 11px; touch-action: none; user-select: none; -webkit-user-select: none; }

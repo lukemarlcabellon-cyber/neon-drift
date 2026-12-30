@@ -7,6 +7,7 @@ import {
 } from "./sim.js";
 import { makeCockpit } from "./cockpit.js";
 import { MODELS, loadCar, makePicker } from "./carmodel.js";
+import { makeLights } from "./lights.js";
 import {
   KEY_ACTIONS, LAYOUT_ITEMS, formatKey, actionLabel,
   loadKeys, saveKeys, rebindKey, resetKeys, matchActionKey,
@@ -2418,6 +2419,7 @@ function updateVisuals(dt, now) {
 
   // Working car lights (headlights, brake lights, reverse lights, indicators) & rolling wheels
   updatePlayerCarLights(player, { car, input, signal, now, dt: state === "playing" ? dt : 0, highGfx });
+  updateLights(glb);
   if (state === "playing") {
     drivingFx.update(dt, wp.x, wp.z, car, input, highGfx);
   }
@@ -2999,6 +3001,10 @@ function useModel(id) {
 // Taller cars seat the driver higher: cabin, hood and eye rise together.
 function seatRise() { return { innova: 0.18, hilux: 0.26 }[car.vehicleId] || 0; }
 const hoodY = player.hood.position.y;
+const updateLights = makeLights({
+  player, night: () => TOD_PRESETS[todIdx].glow > 0,
+  typing: () => /INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName || ""),
+});
 function syncModel(inCar) {
   player.interior.position.y = seatRise();
   player.hood.position.y = hoodY + seatRise();
