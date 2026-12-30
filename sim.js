@@ -493,15 +493,18 @@ export function stepCar(car, input, dt) {
     const v = Math.abs(car.v);
     const speed01 = clamp01((v - 1.75) / (vMax - 1.75));
     const hillAdd = Math.max(0, (car.grade || 0)) * vSpan * 0.7;
-    if (throttle > 0.08) {
-      // Classic CVT rubber-band: RPM holds a steady band based on throttle while speed climbs, zero shifts
-      rpmTarget = vIdle + vSpan * (0.28 + throttle * 0.56) + hillAdd;
-    } else if (v < 1.8) {
-      rpmTarget = vIdle;
+    if (throttle > 0.05) {
+      // Revs follow the pedal: low and quiet when light, near peak power when floored.
+      const demand = Math.pow(car.load || 0, 1.5);
+      const flare = clamp01(v / 9); // the belt takes up as the car pulls away
+      const hold = 0.16 + 0.62 * demand;
+      const creepUp = (0.04 + 0.1 * demand) * speed01; // revs drift up slowly with speed
+      rpmTarget = vIdle + vSpan * (hold * (0.6 + 0.4 * flare) + creepUp) + hillAdd;
     } else {
-      rpmTarget = vIdle + vSpan * (0.08 + speed01 * 0.26);
+      // Coasting: the ratio goes tall and the engine settles low.
+      rpmTarget = vIdle + vSpan * 0.14 * clamp01((v - 1.75) / 8);
+      if (brake) rpmTarget += vSpan * 0.14 * speed01;
     }
-    if (brake && v > 6) rpmTarget = Math.max(rpmTarget, vIdle + vSpan * (0.15 + speed01 * 0.16));
   } else {
     const rev01 = clamp((Math.abs(car.v) - 1.75) / (top - 1.75), 0, 1);
     rpmTarget = vIdle + rev01 * vSpan;
@@ -514,7 +517,8 @@ export function stepCar(car, input, dt) {
     rpmTarget = vRed - 280 + 520 * (0.5 + 0.5 * Math.sin(car.t * (spec.fuel === "diesel" ? 18 : 28)));
   }
   const rising = rpmTarget > car.rpm;
-  const kRpm = spec.fuel === "diesel" ? (rising ? 4.2 : freeRev ? 2.1 : 5.4) : (rising ? 5.2 : freeRev ? 2.5 : 6.5);
+  let kRpm = spec.fuel === "diesel" ? (rising ? 4.2 : freeRev ? 2.1 : 5.4) : (rising ? 5.2 : freeRev ? 2.5 : 6.5);
+  if (isCvt && !freeRev) kRpm = rising ? 2.8 : 3.2; // a CVT changes revs smoothly
   if (car.engineOn === false || car.stalled) {
     car.revRate = 0;
     car.rpm += (0 - car.rpm) * (1 - Math.exp(-dt * 7.5));
@@ -590,7 +594,8 @@ export function stepCar(car, input, dt) {
   // Engine braking: lifting off slows the car, more in low gears and at high revs.
   // It fades out near creep speed, so parking feels the same.
   if (!engineDead && dir !== 0 && !brake && !input.hand && car.v * dir > 1.75 && (!isClutchMode || engage > 0.15)) {
-    const pull = (rev ? 2.4 : [3.0, 2.2, 1.6, 1.2, 0.95, 0.78][car.gearIdx - 1]) * engage;
+    // A CVT has one gentle, even engine-braking feel at any speed.
+    const pull = (rev ? 2.4 : isCvt ? 1.1 : [3.0, 2.2, 1.6, 1.2, 0.95, 0.78][car.gearIdx - 1]) * engage;
     const revs = clamp01((car.rpm - vIdle) / vSpan);
     const fade = clamp01((car.v * dir - 1.75) / 2.5);
     // Downhill, engine braking builds with revs, so gravity can still gain speed first.
