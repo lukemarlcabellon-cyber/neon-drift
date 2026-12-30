@@ -500,15 +500,18 @@ export function stepCar(car, input, dt) {
       const hold = 0.16 + 0.62 * demand;
       const creepUp = (0.04 + 0.1 * demand) * speed01; // revs drift up slowly with speed
       rpmTarget = vIdle + vSpan * (hold * (0.6 + 0.4 * flare) + creepUp) + hillAdd;
+      car.coastRpm = 0;
+    } else if (v < 1.8) {
+      rpmTarget = vIdle;
+      car.coastRpm = 0;
     } else {
-      // Coasting: the ratio goes tall and the engine settles low.
-      rpmTarget = vIdle + vSpan * 0.14 * clamp01((v - 1.75) / 8);
-      if (brake) rpmTarget += vSpan * 0.14 * speed01;
-      // Downhill off the gas: the CVT drops its ratio and holds high revs to brake the car.
-      const slope = -(car.grade || 0);
-      if (slope > 0.04 && v > 2.5) {
-        rpmTarget = vIdle + vSpan * clamp(0.42 + (slope - 0.04) * 3 + 0.2 * speed01, 0.42, 0.75);
+      // Lifted off, on any road: keep the revs high and let them fall only with road speed.
+      if (!car.coastRpm) {
+        car.coastRpm = Math.max(car.rpm, vIdle + vSpan * (0.3 + 0.25 * speed01));
+        car.coastV = v;
       }
+      const roll = clamp((v - 1.75) / Math.max(1, car.coastV - 1.75), 0, 1.3);
+      rpmTarget = Math.min(vIdle + vSpan * 0.85, vIdle + (car.coastRpm - vIdle) * roll);
     }
   } else {
     const rev01 = clamp((Math.abs(car.v) - 1.75) / (top - 1.75), 0, 1);
