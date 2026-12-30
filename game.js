@@ -156,6 +156,7 @@ const ltWarn = byId("lt-warn");
 const ltReset = byId("lt-reset");
 const ltCancel = byId("lt-cancel");
 const ltSave = byId("lt-save");
+const ltResizeHandle = byId("lt-resize-handle");
 const steerBtnsEl = byId("steer-buttons");
 const steerWheelEl = byId("steer-wheel");
 const steerSliderEl = byId("steer-slider");
@@ -228,27 +229,52 @@ function checkLayoutOverlaps() {
   if (ltWarn) ltWarn.classList.toggle("hidden", collidingIds.size === 0);
 }
 
+function updateResizeHandle() {
+  if (!ltResizeHandle) return;
+  if (!editingLayout || !selectedLayoutId) {
+    ltResizeHandle.classList.add("hidden");
+    return;
+  }
+  const el = document.querySelector(`[data-layout-id="${selectedLayoutId}"]`);
+  if (!el || el.classList.contains("hidden") || el.offsetParent === null) {
+    ltResizeHandle.classList.add("hidden");
+    return;
+  }
+  const r = el.getBoundingClientRect();
+  ltResizeHandle.classList.remove("hidden");
+  ltResizeHandle.style.left = `${Math.min(window.innerWidth - 14, r.right)}px`;
+  ltResizeHandle.style.top = `${Math.min(window.innerHeight - 14, r.bottom)}px`;
+}
 function selectLayoutItem(id) {
   selectedLayoutId = id;
   document.querySelectorAll("[data-layout-id]").forEach((el) => el.classList.toggle("selected", el.dataset.layoutId === id));
   const meta = LAYOUT_ITEMS.find((i) => i.id === id);
-  if (ltName) ltName.textContent = meta ? meta.label : "Tap a control";
+  const suffix = id === "clutch" && car.trans !== "clutch" ? " (Manual only)" : "";
+  if (ltName) ltName.textContent = (meta ? meta.label : "Tap a control") + suffix;
   const cur = (layoutDraft && layoutDraft[id]) || { scale: 1, opacity: 1 };
   if (ltScale) ltScale.value = String(Math.round(cur.scale * 100));
   if (ltOpacity) ltOpacity.value = String(Math.round(cur.opacity * 100));
+  updateResizeHandle();
 }
 
 function enterLayoutEditor() {
   closeControlsModal();
   if (state === "playing") pauseGame();
+  clearInput();
   editingLayout = true;
   layoutDraft = JSON.parse(JSON.stringify(activeLayout));
   document.body.classList.add("editing-layout");
   touchControls.classList.remove("hidden");
+  if (clutchPedal) {
+    clutchPedal.classList.remove("hidden");
+    clutchPedal.classList.toggle("manual-only-preview", car.trans !== "clutch");
+  }
+  if (autoShifter && car.trans !== "clutch") autoShifter.classList.remove("hidden");
+  if (hShifter && car.trans === "clutch") hShifter.classList.remove("hidden");
   if (layoutGrid) layoutGrid.classList.remove("hidden");
   if (layoutToolbar) layoutToolbar.classList.remove("hidden");
-  selectLayoutItem("steer");
   applyLayout(layoutDraft);
+  selectLayoutItem("gas");
   checkLayoutOverlaps();
 }
 
@@ -262,8 +288,10 @@ function exitLayoutEditor(save) {
   selectedLayoutId = null;
   document.body.classList.remove("editing-layout");
   document.querySelectorAll("[data-layout-id]").forEach((el) => el.classList.remove("selected", "overlap"));
+  if (clutchPedal) clutchPedal.classList.remove("manual-only-preview");
   if (layoutGrid) layoutGrid.classList.add("hidden");
   if (layoutToolbar) layoutToolbar.classList.add("hidden");
+  if (ltResizeHandle) ltResizeHandle.classList.add("hidden");
   applyLayout(activeLayout);
   syncUi();
 }
@@ -1231,6 +1259,11 @@ function loadWorld(wd) {
   if (worldGroup) scene.remove(worldGroup);
   world = wd;
   enableHills(wd.kind === "roam");
+  if (worldGroup) {
+    worldGroup.traverse((obj) => {
+      if (obj.geometry && typeof obj.geometry.dispose === "function") obj.geometry.dispose();
+    });
+  }
   worldGroup = buildWorldScene(wd);
   applyHills(worldGroup);
   if (wd.kind === "roam") { addDistrict(worldGroup, wd, M); buildTraffic(wd); } else { trafficCars = []; }
@@ -1935,6 +1968,7 @@ function showPaused() {
       <label>Field of view <input type="range" data-view="fov" min="-10" max="12" value="${view.fov}"></label>
       <button class="btn btn-ghost" type="button" data-action="camera">Camera: ${CAM_NAMES[camMode]}</button>
       <button class="btn btn-ghost" type="button" data-action="controls">Controls</button>
+      <button class="btn btn-ghost" type="button" data-action="fpscap">FPS Cap: ${fpsCap ? fpsCap : "Unlimited"}</button>
       <button class="btn btn-ghost" type="button" data-action="trans">Gearbox: ${(car.trans || (car.auto ? "auto" : "manual")) === "cvt" ? "CVT" : (car.trans || (car.auto ? "auto" : "manual")) === "auto" ? "Automatic" : "Manual"}</button>
       <button class="btn btn-ghost" type="button" data-action="menu">Back to menu</button>
     </div>
@@ -2392,11 +2426,15 @@ function updateVisuals(dt, now) {
   gaugeAcc += dt;
   if (gaugeAcc >= (isTouch ? 0.05 : 0.03)) {
     gaugeAcc = 0;
-    if (camMode === "fp") {
-      drawGauges(dashCtx, gd);
-      dashTex.needsUpdate = true;
+    const gKey = `${Math.round(gd.speed)}|${Math.round(gd.rpm / 25)}|${gd.gear}|${gd.trans}|${gd.left ? 1 : 0}${gd.right ? 1 : 0}${gd.park ? 1 : 0}${gd.slip ? 1 : 0}${gd.hit ? 1 : 0}|${gd.vehicleId}|${car.stalled ? 1 : 0}${car.engineOn === false ? 1 : 0}`;
+    if (gKey !== hudCache.gaugeKey) {
+      hudCache.gaugeKey = gKey;
+      if (camMode === "fp") {
+        drawGauges(dashCtx, gd);
+        dashTex.needsUpdate = true;
+      }
+      if (!gaugesEl.classList.contains("hidden")) drawGauges(gaugeCtx, gd);
     }
-    if (!gaugesEl.classList.contains("hidden")) drawGauges(gaugeCtx, gd);
   }
 
   // HUD text
@@ -2421,9 +2459,22 @@ let last = performance.now();
 let clockT = 0;
 let physAcc = 0;
 let shadowTick = 0;
+let lastShadowX = 1e9, lastShadowZ = 1e9, lastShadowY = 1e9, lastShadowTod = -1;
+let fpsCap = 0; // 0 = unlimited, 30, or 60
+try { const sc = Number(localStorage.getItem("neondrift_fps_cap")); if (sc === 30 || sc === 60) fpsCap = sc; } catch (e) { /* ignore */ }
+let lastRenderAt = 0;
+const perfHud = byId("perf-hud");
+const pfFps = byId("pf-fps"), pfMs = byId("pf-ms"), pfCalls = byId("pf-calls"), pfTris = byId("pf-tris"), pfTex = byId("pf-tex"), pfMode = byId("pf-mode");
+let perfFrames = 0, perfAcc = 0, perfMsSum = 0;
 
 function frame(now) {
-  if (isTouch && !highGfx) autoScale.tick(now);
+  if (document.hidden) { last = now; requestAnimationFrame(frame); return; }
+  if (fpsCap > 0 && now - lastRenderAt < (1000 / fpsCap) - 1.5) {
+    requestAnimationFrame(frame);
+    return;
+  }
+  const fStart = performance.now();
+  lastRenderAt = now;
   const elapsed = Math.min((now - last) / 1000, 0.15);
   const dt = Math.min(elapsed, 0.05);
   last = now;
@@ -2448,15 +2499,21 @@ function frame(now) {
   if (state === "playing") { updateTraffic(dt); syncAutoShifter(); }
   updateVisuals(dt, now);
   updateMap(dt);
-  if (highGfx) { // shadows & wet-road reflection follow the car (shadow pass runs every 2nd frame)
+  if (highGfx) { // shadows update only when car moves > 0.35m or TOD changes
     const p = player.group.position;
     const so = TOD_PRESETS[todIdx].sunOff;
     sun.position.set(p.x + so[0], p.y + so[1], p.z + so[2]);
     sun.target.position.copy(p);
     shadowTick++;
-    if (shadowTick % 3 === 0) renderer.shadowMap.needsUpdate = true;
+    const moved = Math.abs(p.x - lastShadowX) + Math.abs(p.z - lastShadowZ) + Math.abs(p.y - lastShadowY);
+    if (todIdx !== lastShadowTod || (moved > 0.35 && shadowTick % 3 === 0)) {
+      renderer.shadowMap.needsUpdate = true;
+      lastShadowX = p.x; lastShadowZ = p.z; lastShadowY = p.y; lastShadowTod = todIdx;
+    }
     roadReflector.mesh.position.set(p.x, 0.026, p.z);
-    roadReflector.mesh.visible = p.y < 0.02; // flat mirror: level ground only
+    roadReflector.mesh.visible = highGfx && p.y < 0.02; // flat mirror: level ground only on HI
+  } else {
+    roadReflector.mesh.visible = false;
   }
   const inCar = camMode === "fp" && world && state !== "menu";
   cockpit.show(!!inCar);
@@ -2477,6 +2534,22 @@ function frame(now) {
     roadReflector.render(renderer, scene, camera, worldGroup, player);
   }
   renderer.render(scene, camera);
+  if (perfHud && !perfHud.classList.contains("hidden")) {
+    perfFrames++;
+    perfMsSum += performance.now() - fStart;
+    perfAcc += elapsed;
+    if (perfAcc >= 0.25) {
+      const fps = Math.round(perfFrames / perfAcc);
+      const ms = (perfMsSum / perfFrames).toFixed(1);
+      if (pfFps) pfFps.textContent = String(fps);
+      if (pfMs) pfMs.textContent = `${ms} ms`;
+      if (pfCalls) pfCalls.textContent = String(renderer.info.render.calls);
+      if (pfTris) pfTris.textContent = String(renderer.info.render.triangles);
+      if (pfTex) pfTex.textContent = String(renderer.info.memory.textures);
+      if (pfMode) pfMode.textContent = `${highGfx ? "HI" : "LO"} · ${camMode === "fp" ? "FP" : "CH"}${fpsCap ? " · " + fpsCap : ""}`;
+      perfFrames = 0; perfAcc = 0; perfMsSum = 0;
+    }
+  }
   requestAnimationFrame(frame);
 }
 
@@ -2510,6 +2583,7 @@ window.addEventListener("keydown", (e) => {
     }
     return;
   }
+  if (k === "f3" && !e.repeat) { e.preventDefault(); if (perfHud) perfHud.classList.toggle("hidden"); return; }
   if (k === "escape") {
     if (ctrlModal && !ctrlModal.classList.contains("hidden")) { closeControlsModal(); return; }
     if (document.fullscreenElement) { document.exitFullscreen().catch(() => {}); return; }
@@ -2606,6 +2680,7 @@ window.addEventListener("blur", clearInput);
 document.querySelectorAll(".tbtn[data-key]:not(.pedal)").forEach((btn) => {
   const key = btn.dataset.key;
   const on = (e) => {
+    if (editingLayout) return;
     e.preventDefault();
     sound.wake();
     input[key] = true;
@@ -2646,13 +2721,14 @@ document.querySelectorAll(".pedal").forEach((btn) => {
     btn.style.setProperty("--fill", "0%");
   };
   btn.addEventListener("pointerdown", (e) => {
+    if (editingLayout) return;
     e.preventDefault();
     sound.wake();
     id = e.pointerId;
     try { btn.setPointerCapture(id); } catch (err) { /* ignore */ }
     press(e);
   });
-  btn.addEventListener("pointermove", (e) => { if (e.pointerId === id) press(e); });
+  btn.addEventListener("pointermove", (e) => { if (!editingLayout && e.pointerId === id) press(e); });
   for (const ev of ["pointerup", "pointercancel", "lostpointercapture"]) btn.addEventListener(ev, release);
   btn.addEventListener("contextmenu", (e) => e.preventDefault());
 });
@@ -2731,6 +2807,11 @@ panel.addEventListener("click", (e) => {
   else if (act === "camera") cycleCamera();
   else if (act === "trans") toggleTransmission();
   else if (act === "controls") openControlsModal("keys");
+  else if (act === "fpscap") {
+    fpsCap = fpsCap === 0 ? 60 : fpsCap === 60 ? 30 : 0;
+    try { localStorage.setItem("neondrift_fps_cap", String(fpsCap)); } catch (e) { /* ignore */ }
+    if (state === "paused") showPaused();
+  }
 });
 
 pauseBtn.addEventListener("click", () => {
@@ -2845,7 +2926,7 @@ function resize() {
   const wrap = canvas.parentElement;
   const w = wrap.clientWidth, h = wrap.clientHeight;
   if (!w || !h) return;
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, highGfx ? (isTouch ? 1.75 : 2) : isTouch ? autoScale.value : 1.25));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isTouch ? 1.75 : 2));
   renderer.setSize(w, h, false);
   roadReflector.setSize(w, h);
   camera.aspect = w / h;
@@ -2982,6 +3063,7 @@ if (ltScale) ltScale.addEventListener("input", () => {
   layoutDraft[selectedLayoutId].scale = Number(ltScale.value) / 100;
   applyLayout(layoutDraft);
   checkLayoutOverlaps();
+  updateResizeHandle();
 });
 if (ltOpacity) ltOpacity.addEventListener("input", () => {
   if (!editingLayout || !selectedLayoutId || !layoutDraft) return;
@@ -3019,10 +3101,40 @@ document.querySelectorAll("[data-layout-id]").forEach((el) => {
     layoutDraft[id].dy = clamped.dy;
     applyLayout(layoutDraft);
     checkLayoutOverlaps();
+    updateResizeHandle();
   });
   const end = () => { dragging = false; ptrId = null; };
   for (const ev of ["pointerup", "pointercancel", "lostpointercapture"]) el.addEventListener(ev, end);
 });
+
+// Corner resize handle drag (mouse + touch)
+if (ltResizeHandle) {
+  let resizing = false, rPtr = null, rStartX = 0, rStartY = 0, rOrigScale = 1;
+  ltResizeHandle.addEventListener("pointerdown", (e) => {
+    if (!editingLayout || !selectedLayoutId || !layoutDraft) return;
+    e.preventDefault();
+    e.stopPropagation();
+    resizing = true;
+    rPtr = e.pointerId;
+    rStartX = e.clientX;
+    rStartY = e.clientY;
+    rOrigScale = layoutDraft[selectedLayoutId].scale || 1;
+    try { ltResizeHandle.setPointerCapture(rPtr); } catch (err) { /* ignore */ }
+  });
+  ltResizeHandle.addEventListener("pointermove", (e) => {
+    if (!resizing || e.pointerId !== rPtr || !editingLayout || !selectedLayoutId || !layoutDraft) return;
+    e.preventDefault();
+    const delta = ((e.clientX - rStartX) + (e.clientY - rStartY)) / 180;
+    const next = Math.max(0.6, Math.min(1.6, Math.round((rOrigScale + delta) * 20) / 20));
+    layoutDraft[selectedLayoutId].scale = next;
+    if (ltScale) ltScale.value = String(Math.round(next * 100));
+    applyLayout(layoutDraft);
+    checkLayoutOverlaps();
+    updateResizeHandle();
+  });
+  const rEnd = () => { resizing = false; rPtr = null; };
+  for (const ev of ["pointerup", "pointercancel", "lostpointercapture"]) ltResizeHandle.addEventListener(ev, rEnd);
+}
 
 // On-screen Steering Wheel drag
 if (steerWheelEl) {

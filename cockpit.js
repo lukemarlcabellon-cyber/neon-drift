@@ -237,7 +237,7 @@ export function makeCockpit(player, M, box, eye) {
     return m;
   };
   const view = (fov, aspect, x, y, z, yaw, pitch, rt) => {
-    const cam = new THREE.PerspectiveCamera(fov, aspect, 0.1, 80);
+    const cam = new THREE.PerspectiveCamera(fov, aspect, 0.2, 48);
     cam.rotation.order = "YXZ";
     cam.position.set(x, y, z);
     cam.rotation.set(pitch, yaw, 0);
@@ -343,8 +343,10 @@ export function makeCockpit(player, M, box, eye) {
       // Throttle mirror refreshes (every 3rd frame on HI, every 8th frame on LO) to avoid 3-4x full-scene renders per frame.
       const step = highQuality ? (shown.startsWith("R:") ? 2 : 3) : (shown.startsWith("R:") ? 4 : 8);
       if (turn % step !== 0) return;
-      const list = [mirrors[Math.floor(turn / step) % 4]];
-      if (shown.startsWith("R:") && turn % 2 === 0) list.push(park);
+      const inRev = shown.startsWith("R:");
+      // Round-robin only visible mirrors (~20 FPS at 60 Hz); reverse cam renders only in R
+      const pool = inRev ? mirrors : mirrors.filter((m) => m !== park);
+      const list = [pool[Math.floor(turn / step) % pool.length]];
       const prevShadow = renderer.shadowMap.autoUpdate;
       renderer.shadowMap.autoUpdate = false;
       player.interior.visible = false;

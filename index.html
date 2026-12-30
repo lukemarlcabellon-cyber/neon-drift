@@ -37,6 +37,14 @@
       </div>
 
       <canvas id="minimap" class="hidden" width="200" height="200" aria-label="Minimap"></canvas>
+      <div class="perf-hud hidden" id="perf-hud" aria-live="off">
+        <div><span>FPS</span><strong id="pf-fps">0</strong></div>
+        <div><span>FRAME</span><strong id="pf-ms">0.0 ms</strong></div>
+        <div><span>DRAWS</span><strong id="pf-calls">0</strong></div>
+        <div><span>TRIS</span><strong id="pf-tris">0</strong></div>
+        <div><span>TEX</span><strong id="pf-tex">0</strong></div>
+        <div><span>MODE</span><strong id="pf-mode">HI · CH</strong></div>
+      </div>
 
       <div class="side-btns" data-layout-id="sideBtns">
         <button class="icon-btn hidden" id="pause-btn" type="button" aria-label="Pause">II</button>
@@ -111,9 +119,11 @@
           </div>
         </div>
         <div class="tc-group tc-pedals">
-          <div class="tc-row" data-layout-id="shiftRow">
-            <button class="tbtn tbtn-small" data-shift="down" type="button" aria-label="Shift down">Q</button>
-            <button class="tbtn tbtn-small" data-shift="up" type="button" aria-label="Shift up">E</button>
+          <div class="tc-row">
+            <div class="tc-shift-pair" data-layout-id="shiftRow">
+              <button class="tbtn tbtn-small" data-shift="down" type="button" aria-label="Shift down">Q</button>
+              <button class="tbtn tbtn-small" data-shift="up" type="button" aria-label="Shift up">E</button>
+            </div>
             <button class="tbtn tbtn-small" data-layout-id="hand" data-key="hand" type="button" aria-label="Handbrake">HB</button>
           </div>
           <div class="tc-row">
@@ -128,6 +138,7 @@
         <div class="panel" id="panel"></div>
       </div>
       <div class="layout-grid hidden" id="layout-grid" aria-hidden="true"></div>
+      <div class="lt-resize-handle hidden" id="lt-resize-handle" role="button" aria-label="Drag to resize selected control" title="Drag to resize"></div>
 
       <div class="layout-toolbar hidden" id="layout-toolbar" role="toolbar" aria-label="Touch layout editor">
         <span class="lt-name" id="lt-name">Tap a control</span>

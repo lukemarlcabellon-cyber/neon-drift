@@ -1047,3 +1047,93 @@ body.editing-layout [data-layout-id].overlap {
   outline: 2.5px solid #ff4d6d !important;
   box-shadow: 0 0 18px rgba(255, 77, 109, 0.75) !important;
 }
+
+
+/* ---------- F3 Performance Overlay ---------- */
+.perf-hud {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  z-index: 32;
+  display: grid;
+  grid-template-columns: repeat(2, auto);
+  gap: 2px 10px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  background: rgba(8, 10, 22, 0.78);
+  border: 1px solid rgba(94, 242, 255, 0.35);
+  font-family: "Orbitron", monospace;
+  font-size: 0.62rem;
+  color: rgba(226, 234, 255, 0.75);
+  pointer-events: none;
+}
+.perf-hud div { display: flex; justify-content: space-between; gap: 8px; }
+.perf-hud strong { color: var(--accent); font-weight: 700; }
+
+
+/* ---------- Edit Layout Mode Visibility & Drag Fixes ---------- */
+.tc-shift-pair { display: flex; flex-direction: column; gap: 6px; pointer-events: none; }
+body.editing-layout .overlay {
+  display: none !important;
+  pointer-events: none !important;
+}
+body.editing-layout .touch-controls,
+body.pc.editing-layout .touch-controls,
+body.editing-layout .game-wrap .touch-controls,
+body.editing-layout .game-wrap .side-btns {
+  display: flex !important;
+  visibility: visible !important;
+}
+body.editing-layout [data-layout-id] {
+  pointer-events: auto !important;
+  touch-action: none !important;
+  user-select: none !important;
+  cursor: move !important;
+}
+body.editing-layout [data-layout-id] * {
+  pointer-events: none !important;
+}
+body.editing-layout .pedal.manual-only-preview {
+  position: relative;
+}
+body.editing-layout .pedal.manual-only-preview::after {
+  content: "MANUAL";
+  position: absolute;
+  top: 6px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 2px 5px;
+  border-radius: 6px;
+  background: rgba(179, 136, 255, 0.92);
+  color: #0b1020;
+  font-family: "Orbitron", sans-serif;
+  font-size: 0.44rem;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  pointer-events: none;
+}
+.lt-resize-handle {
+  position: fixed;
+  z-index: 46;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: #ffbf47;
+  border: 2px solid #0b1020;
+  box-shadow: 0 0 12px rgba(255, 191, 71, 0.85);
+  cursor: nwse-resize;
+  touch-action: none;
+  transform: translate(-50%, -50%);
+}
+.lt-resize-handle::after {
+  content: "⤢";
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #0b1020;
+  font-size: 0.72rem;
+  font-weight: 900;
+  pointer-events: none;
+}
