@@ -112,6 +112,7 @@ const INTERIOR_THEMES = {
     clockPod: true,
     sliderAC: false,
     ui: "carplay",
+    parkPos: [0, 1.12, -2.46],
   },
   vios: {
     name: "VIOS TRD",
@@ -128,6 +129,7 @@ const INTERIOR_THEMES = {
     clockPod: false,
     sliderAC: false,
     ui: "vios",
+    parkPos: [0, 0.96, -2.28],
   },
   civic: {
     name: "CIVIC EG6",
@@ -144,6 +146,7 @@ const INTERIOR_THEMES = {
     clockPod: false,
     sliderAC: true,      // classic horizontal blue-to-red AC slider bar
     ui: "civic",
+    parkPos: [0, 0.92, -2.18],
   },
   hilux: {
     name: "HILUX 2.4",
@@ -160,6 +163,7 @@ const INTERIOR_THEMES = {
     clockPod: true,      // top center digital clock pod
     sliderAC: false,
     ui: "hilux",
+    parkPos: [0, 1.14, -2.64],
   },
 };
 
@@ -374,16 +378,16 @@ export function makeCockpit(player, M, box, eye) {
   };
 
   const rear = view(30, 3.4, 0, 1.42, -0.9, 0, -0.06, target(272, 80));
-  const left = view(38, 1.5, 1.04, 1.05, 0.84, -0.2, -0.08, target(160, 106));
-  const right = view(38, 1.5, -1.04, 1.05, 0.84, 0.2, -0.08, target(160, 106));
+  const left = view(40, 1.5, 1.14, 1.08, 0.74, -0.22, -0.07, target(160, 106));
+  const right = view(40, 1.5, -1.14, 1.08, 0.74, 0.22, -0.07, target(160, 106));
   const park = view(70, 1.6, 0, 1.0, -2.25, 0, -0.55, target(256, 160));
 
   box(root, 0.022, 0.11, 0.022, 0.04, 1.575, 0.37, M.interiorTrim, -0.3);
   panel(rear.rt.texture, 0.26, 0.078, 0.04, 1.50, 0.4, 0.026);
-  box(root, 0.09, 0.03, 0.04, 0.82, 1.06, 0.78, M.interiorTrim);
-  box(root, 0.09, 0.03, 0.04, -0.82, 1.06, 0.78, M.interiorTrim);
-  panel(left.rt.texture, 0.18, 0.12, 0.87, 1.11, 0.78, 0.032);
-  panel(right.rt.texture, 0.18, 0.12, -0.87, 1.11, 0.78, 0.032);
+  box(root, 0.15, 0.03, 0.04, 0.87, 1.09, 0.72, M.interiorTrim);
+  box(root, 0.15, 0.03, 0.04, -0.87, 1.09, 0.72, M.interiorTrim);
+  panel(left.rt.texture, 0.19, 0.125, 0.96, 1.14, 0.72, 0.03);
+  panel(right.rt.texture, 0.19, 0.125, -0.96, 1.14, 0.72, 0.03);
 
   // Per-car infotainment screen canvas (redrawn only on car/gear/mode change)
   const info = document.createElement("canvas");
@@ -424,6 +428,8 @@ export function makeCockpit(player, M, box, eye) {
     sliderGroup.visible = th.sliderAC;
     leftPillar.visible = key === "innova" || key === "hilux";
     rightPillar.visible = key === "innova" || key === "hilux";
+    const pp = th.parkPos || [0, 1.0, -2.28];
+    park.cam.position.set(pp[0], pp[1], pp[2]);
     shown = ""; // force infotainment redraw
   }
 
@@ -538,6 +544,7 @@ export function makeCockpit(player, M, box, eye) {
   let turn = 0;
   let highQuality = true;
   const mirrors = [rear, left, rear, right];
+  const revMirrors = [park, rear, park, left, park, right];
   applyTheme("civic");
 
   return {
@@ -564,11 +571,13 @@ export function makeCockpit(player, M, box, eye) {
     },
     render(renderer, scene) {
       turn++;
-      const step = highQuality ? (shown.includes(":R:") ? 2 : 3) : (shown.includes(":R:") ? 4 : 8);
-      if (turn % step !== 0) return;
       const inRev = shown.includes(":R:");
-      const pool = inRev ? mirrors : mirrors.filter((m) => m !== park);
-      const list = [pool[Math.floor(turn / step) % pool.length]];
+      const forceRev = inRev && !park._wasRev;
+      park._wasRev = inRev;
+      const step = highQuality ? (inRev ? 2 : 3) : (inRev ? 4 : 8);
+      if (!forceRev && turn % step !== 0) return;
+      const pool = inRev ? revMirrors : mirrors;
+      const list = forceRev ? [park] : [pool[Math.floor(turn / step) % pool.length]];
       const prevShadow = renderer.shadowMap.autoUpdate;
       renderer.shadowMap.autoUpdate = false;
       player.interior.visible = false;
