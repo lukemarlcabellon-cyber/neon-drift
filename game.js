@@ -51,6 +51,38 @@ const transBtn = byId("trans-btn");
 const muteBtn = byId("mute-btn");
 const touchControls = byId("touch-controls");
 const gearBtns = Array.from(document.querySelectorAll("[data-gear]"));
+const autoShifter = byId("auto-shifter");
+const autoTrack = byId("auto-track");
+const autoThumb = byId("auto-thumb");
+const GEAR_SLOTS = ["P", "R", "N", "D", "M"];
+let lockFlashTimer = null;
+function activeSlot() {
+  return car.gear === "D" && car.trans === "manual" ? "M" : car.gear;
+}
+function syncAutoShifter() {
+  if (!autoShifter) return;
+  const show = state === "playing" && (mode === "roam" || mode === "challenge");
+  autoShifter.classList.toggle("hidden", !show);
+  const slot = activeSlot();
+  const idx = Math.max(0, GEAR_SLOTS.indexOf(slot));
+  if (autoThumb) autoThumb.style.transform = `translateY(${idx * 44}px)`;
+  autoShifter.classList.toggle("in-m", slot === "M");
+  for (const b of gearBtns) {
+    const isAct = b.dataset.gear === slot;
+    b.classList.toggle("active", isAct);
+    b.setAttribute("aria-checked", isAct ? "true" : "false");
+    if (b.dataset.gear === "M") b.textContent = slot === "M" ? String(car.gearIdx) : "M";
+  }
+}
+function trySelectGear(g) {
+  const ok = setGear(car, g);
+  if (!ok && autoShifter) {
+    autoShifter.classList.add("locked");
+    clearTimeout(lockFlashTimer);
+    lockFlashTimer = setTimeout(() => autoShifter.classList.remove("locked"), 280);
+  }
+  syncUi();
+}
 
 const isTouch = "ontouchstart" in window || (navigator.maxTouchPoints || 0) > 0 ||
   (window.matchMedia && window.matchMedia("(pointer: coarse)").matches);
@@ -1429,7 +1461,7 @@ function syncUi() {
   gaugesEl.classList.toggle("hidden", camMode === "fp" || !inGame);
   lcBtn.classList.toggle("hidden", !(inGame && mode === "roam"));
   lcBtn.classList.toggle("armed", launch.armed || launch.run);
-  for (const b of gearBtns) b.classList.toggle("active", b.dataset.gear === car.gear);
+  syncAutoShifter();
 }
 
 function resetLaunch(clearResult) {
@@ -1466,7 +1498,7 @@ function clearInput() {
   look.id = null;
   look.yaw = look.pitch = 0;
   document.querySelectorAll(".tbtn.active").forEach((b) => b.classList.remove("active"));
-  for (const b of gearBtns) b.classList.remove("active");
+  if (autoShifter) autoShifter.classList.add("hidden");
 }
 
 function showMenu() {
@@ -2026,7 +2058,7 @@ function frame(now) {
     updateMenuCamera(clockT);
   }
 
-  if (state === "playing") updateTraffic(dt);
+  if (state === "playing") { updateTraffic(dt); syncAutoShifter(); }
   updateVisuals(dt, now);
   updateMap(dt);
   if (highGfx) { // shadows & wet-road reflection follow the car (shadow pass runs every 2nd frame)
@@ -2095,8 +2127,8 @@ window.addEventListener("keydown", (e) => {
   else if (k === "l") toggleLaunch();
   else if (k === "z") setSignal(-1);
   else if (k === "x") setSignal(1);
-  else if (k === "e") { shiftUp(car); syncUi(); }
-  else if (k === "q") { shiftDown(car); syncUi(); }
+  else if (k === "e") { if (car.gear === "D" && car.trans !== "manual") setGear(car, "M"); shiftUp(car); syncUi(); }
+  else if (k === "q") { if (car.gear === "D" && car.trans !== "manual") setGear(car, "M"); shiftDown(car); syncUi(); }
   else if (GEAR_KEYS[k]) { setGear(car, GEAR_KEYS[k]); syncUi(); }
 });
 
@@ -2164,16 +2196,47 @@ document.querySelectorAll(".pedal").forEach((btn) => {
   btn.addEventListener("contextmenu", (e) => e.preventDefault());
 });
 
-// Touch gear selector and shift buttons
-for (const btn of gearBtns) {
-  btn.addEventListener("click", () => {
-    btn.blur();
+// Vertical automatic selector: tap OR drag smoothly between P, R, N, D, M
+if (autoTrack) {
+  let trackPtr = null;
+  const pickSlot = (clientY) => {
+    const rect = autoTrack.getBoundingClientRect();
+    const rel = (clientY - rect.top - 6) / Math.max(1, rect.height - 12);
+    const idx = Math.max(0, Math.min(GEAR_SLOTS.length - 1, Math.floor(rel * GEAR_SLOTS.length)));
+    trySelectGear(GEAR_SLOTS[idx]);
+  };
+  autoTrack.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
     sound.wake();
-    setGear(car, btn.dataset.gear);
-    syncUi();
+    trackPtr = e.pointerId;
+    try { autoTrack.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+    pickSlot(e.clientY);
   });
+  autoTrack.addEventListener("pointermove", (e) => {
+    if (e.pointerId !== trackPtr) return;
+    pickSlot(e.clientY);
+  });
+  const endTrack = (e) => { if (e.pointerId === trackPtr) trackPtr = null; };
+  autoTrack.addEventListener("pointerup", endTrack);
+  autoTrack.addEventListener("pointercancel", endTrack);
 }
-document.querySelectorAll(".tbtn[data-shift]").forEach((btn) => {
+// + / - buttons beside M (auto-enter M if pressed from D, no clutch needed)
+document.querySelectorAll("[data-shift]").forEach((btn) => {
+  btn.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    sound.wake();
+    if (car.gear === "D" && car.trans !== "manual") setGear(car, "M");
+    if (btn.dataset.shift === "up") shiftUp(car); else shiftDown(car);
+    btn.classList.add("active");
+    syncAutoShifter();
+  });
+  const off = () => btn.classList.remove("active");
+  btn.addEventListener("pointerup", off);
+  btn.addEventListener("pointercancel", off);
+  btn.addEventListener("pointerleave", off);
+});
+// Keep legacy handler reference harmless if empty
+document.querySelectorAll(".tbtn[data-shift-unused]").forEach((btn) => {
   btn.addEventListener("pointerdown", (e) => {
     e.preventDefault();
     sound.wake();

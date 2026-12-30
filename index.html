@@ -53,13 +53,24 @@
         <button class="icon-btn" id="gfx-btn" type="button" aria-label="Graphics quality">HI</button>
       </div>
 
-      <div class="touch-controls hidden" id="touch-controls">
-        <div class="gear-col" id="gear-col">
-          <button class="tbtn tbtn-gear" data-gear="P" type="button" aria-label="Park">P</button>
-          <button class="tbtn tbtn-gear" data-gear="R" type="button" aria-label="Reverse">R</button>
-          <button class="tbtn tbtn-gear" data-gear="N" type="button" aria-label="Neutral">N</button>
-          <button class="tbtn tbtn-gear" data-gear="D" type="button" aria-label="Drive">D</button>
+      <!-- Part 1: Vertical Automatic Gear Selector (tap or drag, right side) -->
+      <div class="auto-shifter hidden" id="auto-shifter" aria-label="Automatic gear selector">
+        <div class="auto-m-steps" id="auto-m-steps">
+          <button class="ash-step" id="ash-plus" type="button" data-shift="up" aria-label="Shift up (+)">+</button>
+          <button class="ash-step" id="ash-minus" type="button" data-shift="down" aria-label="Shift down (-)">−</button>
         </div>
+        <div class="auto-track" id="auto-track" role="radiogroup" aria-label="Gear">
+          <div class="auto-rail" aria-hidden="true"></div>
+          <div class="auto-thumb" id="auto-thumb" aria-hidden="true"></div>
+          <button class="ash-btn" data-gear="P" type="button" aria-label="Park">P</button>
+          <button class="ash-btn" data-gear="R" type="button" aria-label="Reverse">R</button>
+          <button class="ash-btn" data-gear="N" type="button" aria-label="Neutral">N</button>
+          <button class="ash-btn" data-gear="D" type="button" aria-label="Drive">D</button>
+          <button class="ash-btn" data-gear="M" type="button" aria-label="Manual sequential">M</button>
+        </div>
+      </div>
+
+      <div class="touch-controls hidden" id="touch-controls">
         <div class="tc-group tc-steer">
           <button class="tbtn tbtn-wide" data-key="left" type="button" aria-label="Steer left">◀</button>
           <button class="tbtn tbtn-wide" data-key="right" type="button" aria-label="Steer right">▶</button>

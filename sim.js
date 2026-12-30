@@ -78,9 +78,27 @@ function topFor(car) {
 
 // ---------- Gear selector ----------
 export function setGear(car, g) {
-  if (g !== "P" && g !== "R" && g !== "N" && g !== "D") return false;
-  if (g === car.gear) return true;
+  if (g !== "P" && g !== "R" && g !== "N" && g !== "D" && g !== "M") return false;
+  const curSlot = car.gear === "D" && car.trans === "manual" ? "M" : car.gear;
+  if (g === curSlot) return true;
   if ((g === "P" || g === "R") && Math.abs(car.v) > ALMOST_STOP) return false;
+  if (g === "M") {
+    const keepIdx = car.gear === "D" ? Math.max(1, Math.min(5, car.gearIdx)) : 1;
+    car.gear = "D";
+    car.trans = "manual";
+    car.auto = false;
+    car.gearIdx = keepIdx;
+    car.shiftCooldown = 0.15;
+    return true;
+  }
+  if (g === "D") {
+    const keepIdx = car.gear === "D" ? Math.max(1, Math.min(5, car.gearIdx)) : 1;
+    car.gear = "D";
+    if (car.trans === "manual") { car.trans = "auto"; car.auto = true; }
+    car.gearIdx = keepIdx;
+    car.shiftCooldown = 0.15;
+    return true;
+  }
   car.gear = g;
   car.gearIdx = 1;
   car.shiftCooldown = 0.25;
@@ -94,19 +112,21 @@ export function gearLabel(car) {
 
 export function shiftUp(car) {
   if (car.trans !== "manual" || car.gear !== "D" || car.gearIdx >= 5) return false;
-  if (Math.abs(car.v) / GEAR_TOPS[car.gearIdx - 1] < 0.24) return false; // too slow for the next gear
+  const tops = carGearTops(car);
+  if (Math.abs(car.v) / tops[car.gearIdx - 1] < 0.22) return false; // too slow for the next gear
   car.gearIdx += 1;
-  car.shiftCooldown = 0.25;
-  car.shiftBlip = 0.3;
+  car.shiftCooldown = 0.2;
+  car.shiftBlip = 0.2;
   return true;
 }
 
 export function shiftDown(car) {
   if (car.trans !== "manual" || car.gear !== "D" || car.gearIdx <= 1) return false;
-  if (Math.abs(car.v) > GEAR_TOPS[car.gearIdx - 2]) return false; // would over-rev
+  const tops = carGearTops(car);
+  if (Math.abs(car.v) > tops[car.gearIdx - 2] * 1.02) return false; // would over-rev
   car.gearIdx -= 1;
-  car.shiftCooldown = 0.25;
-  car.shiftBlip = 0.3;
+  car.shiftCooldown = 0.2;
+  car.shiftBlip = 0.2;
   return true;
 }
 
