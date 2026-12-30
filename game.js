@@ -1836,9 +1836,33 @@ const launch = { armed: false, run: false, time: 0, result: null, popAcc: 0 };
 const game = { time: 0, collisions: 0, hitCooldown: 0, stopTimer: 0, shake: 0, inside: false, lastImpact: 0 };
 
 let snapCam = true;
+const prevPose = { x: 0, z: 0, h: 0 };
+const renderPose = { x: 0, z: 0, h: 0 };
+const _wp = { x: 0, z: 0 };
+const _fpBodyQuat = new THREE.Quaternion();
+const _fpCamQuat = new THREE.Quaternion();
+const _fpEuler = new THREE.Euler(0, 0, 0, "YXZ");
+
+function snapPose() {
+  prevPose.x = renderPose.x = car.x;
+  prevPose.z = renderPose.z = car.z;
+  prevPose.h = renderPose.h = car.h;
+  physAcc = 0;
+  snapCam = true;
+}
+
+function syncRenderPose(alpha) {
+  const a = alpha < 0 ? 0 : alpha > 1 ? 1 : alpha;
+  renderPose.x = prevPose.x + (car.x - prevPose.x) * a;
+  renderPose.z = prevPose.z + (car.z - prevPose.z) * a;
+  const dh = Math.atan2(Math.sin(car.h - prevPose.h), Math.cos(car.h - prevPose.h));
+  renderPose.h = prevPose.h + dh * a;
+}
 
 function worldPos() {
-  return { x: car.x - world.w / 2, z: car.z - world.d / 2 };
+  _wp.x = renderPose.x - world.w / 2;
+  _wp.z = renderPose.z - world.d / 2;
+  return _wp;
 }
 
 // ---------- Overlay / UI ----------
@@ -2016,6 +2040,7 @@ function startFreeRoam() {
   levelIndex = -1;
   loadWorld(makeRoamWorld());
   placeCar(car, world.start);
+  snapPose();
   resetRun();
   state = "playing";
   clearInput();
@@ -2033,6 +2058,7 @@ function startChallenge(i) {
   levelIndex = i;
   loadWorld(c.build());
   placeCar(car, world.start);
+  snapPose();
   resetRun();
   state = "playing";
   clearInput();
@@ -2102,7 +2128,7 @@ function completeLevel() {
 function cycleCamera() {
   camMode = camMode === "chase" ? "fp" : "chase";
   resetOrbit();
-  snapCam = true;
+  snapPose();
   syncUi();
   if (state === "paused") showPaused();
 }
@@ -2192,7 +2218,7 @@ function update(dt) {
       sound.collision();
     }
   }
-  game.shake = Math.max(0, game.shake - dt * 1.2);
+  game.shake = game.shake > 0.001 ? game.shake * Math.exp(-5.5 * dt) : 0;
 
   if (mode === "challenge") {
     game.time += dt;
@@ -2291,10 +2317,11 @@ function clampChase(from, to) {
 
 function updateCamera(dt) {
   const wp = worldPos();
-  const fx = Math.sin(car.h), fz = Math.cos(car.h);
-  // Small engine vibration that grows with RPM, plus a little shake during a launch.
-  const vib = state === "playing" ? 0.0012 + 0.006 * (car.rpm / REDLINE) + (car.launchRun ? 0.02 : 0) : 0;
-  const vx = Math.sin(clockT * 131) * vib, vy = Math.sin(clockT * 157) * vib * 0.7, vz = Math.cos(clockT * 113) * vib;
+  const h = renderPose.h;
+  const fx = Math.sin(h), fz = Math.cos(h);
+  // Brief shake strictly from impacts, landings, stalls or bad shifts (never continuous RPM buzz at speed)
+  const imp = game.shake > 0.002 ? game.shake * 0.22 : 0;
+  const sx = Math.sin(clockT * 83) * imp, sy = Math.cos(clockT * 97) * imp * 0.7;
 
   if (camMode === "fp") {
     const targetFov = (camera.aspect < 1 ? 72 : 64) + view.fov;
@@ -2304,21 +2331,28 @@ function updateCamera(dt) {
       look.yaw *= Math.exp(-5 * dt);
       look.pitch *= Math.exp(-5 * dt);
     }
-    const ex = look.back ? 0.02 : 0.38, ey = 1.34 + seatRise() + view.seat / 100, ez = look.back ? -0.35 : -0.28;
+    // Light idle vibration ONLY in first person when running slowly near idle (fades out at speed)
+    const engLive = state === "playing" && car.engineOn !== false && !car.stalled && (car.cranking || 0) <= 0;
+    const idleFade = Math.max(0, 1 - Math.abs(car.v) / 3.5);
+    const idleVib = engLive ? 0.0011 * idleFade : 0;
+    const ex = look.back ? 0.02 : 0.38;
+    const ey = 1.34 + seatRise() + view.seat / 100 + Math.sin(clockT * 58) * idleVib;
+    const ez = look.back ? -0.35 : -0.28;
     const gNow = carGround();
-    const slope = world && world.kind === "roam" && !inGarage(car.x, car.z) ? car.tilt ?? gNow.sx : gNow.sx;
-    const body = new THREE.Quaternion().setFromEuler(new THREE.Euler(
-      -Math.atan(slope * Math.sin(car.h)), car.h, Math.atan(slope * Math.cos(car.h)), "YXZ"));
+    const slope = world && world.kind === "roam" && !inGarage(renderPose.x, renderPose.z) ? car.tilt ?? gNow.sx : gNow.sx;
+    _fpEuler.set(-Math.atan(slope * Math.sin(h)), h, Math.atan(slope * Math.cos(h)), "YXZ");
+    _fpBodyQuat.setFromEuler(_fpEuler);
     // The driver rides on the springs with the cabin, so the road tips and leans.
-    camera.position.set(ex, ey, ez).applyQuaternion(sprung.quaternion);
+    camera.position.set(ex + sx * 0.35, ey + sy * 0.35, ez).applyQuaternion(sprung.quaternion);
     camera.position.y += sprung.position.y;
-    camera.position.applyQuaternion(body);
-    body.multiply(sprung.quaternion);
+    camera.position.applyQuaternion(_fpBodyQuat);
+    _fpBodyQuat.multiply(sprung.quaternion);
     camera.position.x += wp.x;
     camera.position.y += gNow.y;
     camera.position.z += wp.z;
-    camera.quaternion.setFromEuler(new THREE.Euler(
-      look.back ? -0.08 : look.pitch - 0.085, Math.PI + (look.back ? Math.PI : look.yaw), 0, "YXZ")).premultiply(body);
+    _fpEuler.set(look.back ? -0.08 : look.pitch - 0.085, Math.PI + (look.back ? Math.PI : look.yaw), 0, "YXZ");
+    _fpCamQuat.setFromEuler(_fpEuler).premultiply(_fpBodyQuat);
+    camera.quaternion.copy(_fpCamQuat);
     snapCam = false;
     return;
   }
@@ -2339,7 +2373,7 @@ function updateCamera(dt) {
   camera.up.set(0, 1, 0);
   const gy = carGround().y;
   _target.set(wp.x, gy + 1.3, wp.z);
-  const a = car.h + Math.PI + orbit.yaw;
+  const a = h + Math.PI + orbit.yaw;
   const reach = orbit.dist * (camera.aspect < 1 ? 1.15 : 1); // a bit farther on upright phones, clear of the pedals
   const horiz = reach * Math.cos(orbit.pitch);
   _desired.set(
@@ -2349,12 +2383,13 @@ function updateCamera(dt) {
   );
   clampChase(_target, _desired);
   _desired.y = Math.max(_desired.y, heightAt(_desired.x) + 0.5);
-  if (world.kind === "roam" && inGarage(car.x, car.z) && gy < 2 * G.h - 0.5) _desired.y = Math.min(_desired.y, gy + 2.7); // stay under the floor above // never go below the ground
-  const k = snapCam ? 1 : 1 - Math.exp(-(chasePointers.size ? 14 : 7) * dt);
+  if (world.kind === "roam" && inGarage(renderPose.x, renderPose.z) && gy < 2 * G.h - 0.5) _desired.y = Math.min(_desired.y, gy + 2.7);
+  const k = snapCam ? 1 : 1 - Math.exp(-(chasePointers.size ? 14 : 9) * dt);
   camera.position.lerp(_desired, k);
-  camera.position.x += vx;
-  camera.position.y += vy;
-  camera.position.z += vz;
+  if (imp > 0) {
+    camera.position.x += sx;
+    camera.position.y += sy;
+  }
   const fwdLook = Math.max(0, Math.cos(orbit.yaw)) * 2.4;
   _tmp.set(wp.x + fx * fwdLook, gy + (camera.aspect < 1 ? 0.2 : 1.1), wp.z + fz * fwdLook);
   camera.lookAt(_tmp);
@@ -2401,17 +2436,11 @@ function updateLaunchHud() {
 function updateVisuals(dt, now) {
   const wp = worldPos();
   const gNow = carGround();
-  // Slight body shake that grows with RPM (a bit more during a launch run).
-  const engVib = state === "playing" && camMode !== "fp" && !car.air ? 0.002 + 0.009 * (car.rpm / REDLINE) + (car.launchRun ? 0.006 : 0) : 0;
-  player.group.position.set(
-    wp.x + Math.sin(clockT * 117) * engVib * 0.6,
-    gNow.y + Math.sin(clockT * 143) * engVib,
-    wp.z + Math.cos(clockT * 109) * engVib * 0.6,
-  );
-  const slope = world && world.kind === "roam" && !inGarage(car.x, car.z) ? car.tilt ?? gNow.sx : gNow.sx;
+  const h = renderPose.h;
+  player.group.position.set(wp.x, gNow.y, wp.z);
+  const slope = world && world.kind === "roam" && !inGarage(renderPose.x, renderPose.z) ? car.tilt ?? gNow.sx : gNow.sx;
   player.group.rotation.order = "YXZ";
-  player.group.rotation.set(-Math.atan(slope * Math.sin(car.h)), car.h,
-    Math.atan(slope * Math.cos(car.h)) + Math.sin(clockT * 121) * engVib * 0.12);
+  player.group.rotation.set(-Math.atan(slope * Math.sin(h)), h, Math.atan(slope * Math.cos(h)));
   updateSuspension();
   const steerVis = (car.steer / CAR.maxSteer) * 2.5 * Math.PI;
   for (const p of player.steerPivots) p.rotation.y = -car.steer;
@@ -2514,20 +2543,25 @@ function frame(now) {
   if (state === "playing") {
     physAcc += elapsed;
     while (physAcc >= FIXED_DT && state === "playing") {
+      prevPose.x = car.x;
+      prevPose.z = car.z;
+      prevPose.h = car.h;
       update(FIXED_DT);
       physAcc -= FIXED_DT;
     }
+    syncRenderPose(physAcc / FIXED_DT);
   } else {
     physAcc = 0;
+    syncRenderPose(1);
   }
+
+  if (state === "playing") { updateTraffic(dt); syncAutoShifter(); }
+  updateVisuals(dt, now);
   if (state === "playing" || state === "paused" || state === "complete") {
     if (state === "playing") updateCamera(dt);
   } else {
     updateMenuCamera(clockT);
   }
-
-  if (state === "playing") { updateTraffic(dt); syncAutoShifter(); }
-  updateVisuals(dt, now);
   updateMap(dt);
   if (highGfx) { // shadows update only when car moves > 0.35m or TOD changes
     const p = player.group.position;
@@ -3053,6 +3087,7 @@ function applyVehicle(id) {
   for (const [vid, vg] of Object.entries(variantGroups)) vg.visible = vid === spec.id && !inCar;
   const cb = byId("car-btn");
   if (cb) { cb.textContent = spec.short; cb.title = `${spec.name} (${spec.fuel.toUpperCase()}) · Press V to switch`; }
+  snapPose();
   try { localStorage.setItem("neondrift_car", spec.id); } catch (e) { /* ignore */ }
   if (glbId !== spec.id || (!glb && MODELS[spec.id])) useModel(spec.id);
   paintCar();
@@ -3124,7 +3159,7 @@ window.__neondrift = {
   tick(dt) { if (state === "playing") update(dt); },
   stepCamera(dt) { if (state === "playing") updateCamera(dt); },
   setInput(o) { Object.assign(input, o); },
-  setCar(p) { placeCar(car, p); },
+  setCar(p) { placeCar(car, p); snapPose(); },
   setGear(g) { const ok = setGear(car, g); syncUi(); return ok; },
   shiftUp() { return shiftUp(car); },
   shiftDown() { return shiftDown(car); },
