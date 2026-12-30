@@ -37,13 +37,19 @@ export const MODELS = {
       Skin: { metalness: 0.35, roughness: 0.24 },
     },
   },
+  // Credit: "Toyota Hilux 2007" by David_Holiday (Sketchfab), CC-BY-4.0.
   hilux: {
-    file: "toyota_hilux_low_poly.glb", bytes: 708856, yaw: Math.PI, length: 5.1, halfWidth: 0.95,
-    paint: "Material_126", paintDark: true, spin: /^Cylinder0[2567]$/,
-    head: [0.68, 0.95], tail: [0.75, 0.95], rev: [0.75, 0.82], ind: [0.78, 0.95, 0.75, 1.08],
+    file: "toyota_hilux_2007.glb", bytes: 1269548, yaw: 0, length: 5.1, halfWidth: 0.95,
+    paint: "vpc_v1_006_carpaint_1", spin: /^(FL|FR|RL|RR)$/,
+    head: [0.68, 0.88], tail: [0.76, 0.95], rev: [0.76, 0.82], ind: [0.79, 0.88, 0.76, 1.06],
     matTune: {
-      Material_126: { metalness: 0.35, roughness: 0.24 },
-      "01_-_Default": { transparent: true, opacity: 0.38, roughness: 0.08, metalness: 0.15, depthWrite: false },
+      vpc_v1_006_carpaint_1: { metalness: 0.38, roughness: 0.22 },
+      vpc_v1_006_13: { transparent: true, opacity: 0.58, roughness: 0.08, metalness: 0.2, depthWrite: false }, // window glass
+      vpc_v1_006_03: { transparent: true, opacity: 0.22, roughness: 0.08, metalness: 0.15, depthWrite: false }, // headlight lens
+      vpc_v1_006_09: { transparent: true, opacity: 0.72, roughness: 0.12, metalness: 0.1, depthWrite: false }, // taillight lens
+      vpc_v1_006_14: { metalness: 0.88, roughness: 0.18 }, // bright chrome
+      vpc_v1_006_18: { metalness: 0.82, roughness: 0.22 }, // brushed silver trim
+      vpc_v1_006_23: { metalness: 0.86, roughness: 0.2 },  // alloy rims
     },
   },
 };
