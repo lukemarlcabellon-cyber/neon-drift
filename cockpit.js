@@ -2,7 +2,7 @@
 // animated clutch/brake/gas pedals, live mirrors & reverse camera.
 import * as THREE from "./vendor/three.module.min.js";
 
-function makeLeatherTexture(baseHex = "#222437", grainR = 24, grainG = 26, grainB = 38) {
+function makeLeatherTexture(baseHex = "#b8bcc8", grainR = 172, grainG = 176, grainB = 188) {
   const S = 128;
   const c = document.createElement("canvas");
   c.width = c.height = S;
@@ -99,8 +99,8 @@ function makeCarbonTexture() {
 const INTERIOR_THEMES = {
   innova: {
     name: "INNOVA 2.0 Q",
-    dash: 0x3b3d46,
-    trim: 0x5c3621,      // warm dark woodgrain trim strip
+    dash: 0x5c606e,
+    trim: 0x8f5634,      // warm dark woodgrain trim strip
     trimTex: "wood",
     pillarAccent: 0xb6beca, // brushed silver center stack pillars
     seatBolster: 0x2c2b30,
@@ -115,7 +115,7 @@ const INTERIOR_THEMES = {
   },
   vios: {
     name: "VIOS TRD",
-    dash: 0x262934,
+    dash: 0x454958,
     trim: 0x8e95a8,      // dark carbon / piano trim
     trimTex: "carbon",
     pillarAccent: 0x2a2d3a,
@@ -131,7 +131,7 @@ const INTERIOR_THEMES = {
   },
   civic: {
     name: "CIVIC EG6",
-    dash: 0x46484e,      // classic 90s grey-charcoal dash
+    dash: 0x6a6e76,      // classic 90s grey-charcoal dash
     trim: 0x8f949c,      // light grey EG lower bezel
     trimTex: "carbon",
     pillarAccent: 0x767b84,
@@ -147,7 +147,7 @@ const INTERIOR_THEMES = {
   },
   hilux: {
     name: "HILUX 2.4",
-    dash: 0x282a30,
+    dash: 0x4a4e58,
     trim: 0x7c8390,      // tough brushed silver trim strips
     trimTex: "carbon",
     pillarAccent: 0xa8b0bc,
@@ -219,11 +219,11 @@ export function makeCockpit(player, M, box, eye) {
   const speakerMat = new THREE.MeshStandardMaterial({ color: 0x11121f, roughness: 0.5, metalness: 0.5 });
 
   // Soft interior lighting
-  const cabinLight = new THREE.PointLight(0xdceeff, 1.15, 2.8, 1.3);
+  const cabinLight = new THREE.PointLight(0xdceeff, 1.95, 3.4, 1.2);
   cabinLight.position.set(0.12, 1.48, -0.02);
   root.add(cabinLight);
 
-  const footLight = new THREE.PointLight(0x5ef2ff, 0.55, 1.6, 1.5);
+  const footLight = new THREE.PointLight(0x5ef2ff, 0.85, 2.0, 1.4);
   footLight.position.set(0.28, 0.68, 0.52);
   root.add(footLight);
 
@@ -272,8 +272,8 @@ export function makeCockpit(player, M, box, eye) {
   // Per-car horizontal dash accent strip (woodgrain on Innova, silver on Hilux/Vios, grey bezel on Civic)
   const dashStrip = box(root, 1.56, 0.048, 0.025, 0, 0.96, 0.605, dashAccentMat);
   // Center stack vertical trim pillars (Innova silver / Hilux accent)
-  const leftPillar = box(root, 0.028, 0.36, 0.036, 0.115, 0.84, 0.56, pillarMat);
-  const rightPillar = box(root, 0.028, 0.36, 0.036, -0.195, 0.84, 0.56, pillarMat);
+  const leftPillar = box(root, 0.026, 0.39, 0.036, 0.015, 0.87, 0.535, pillarMat);
+  const rightPillar = box(root, 0.026, 0.39, 0.036, -0.295, 0.87, 0.535, pillarMat);
 
   // Dashboard air vents
   const addVent = (vx, vy, vz, vw) => {
@@ -283,34 +283,34 @@ export function makeCockpit(player, M, box, eye) {
     }
   };
   addVent(0.73, 1.01, 0.62, 0.14);
-  addVent(-0.04, 1.09, 0.62, 0.24);
+  addVent(-0.14, 1.10, 0.59, 0.25);
   addVent(-0.66, 1.01, 0.62, 0.16);
 
   // Optional top center digital clock pod (Innova & Hilux)
   const clockPod = new THREE.Group();
   root.add(clockPod);
-  box(clockPod, 0.12, 0.036, 0.036, -0.04, 1.135, 0.60, M.interiorTrim);
+  box(clockPod, 0.12, 0.036, 0.036, -0.14, 1.155, 0.57, M.interiorTrim);
   const clockFace = new THREE.MeshBasicMaterial({ color: 0x7ec8ff });
-  box(clockPod, 0.075, 0.018, 0.008, -0.04, 1.135, 0.58, clockFace);
+  box(clockPod, 0.075, 0.018, 0.008, -0.14, 1.155, 0.55, clockFace);
 
   // Center stack climate controls: modern rotary dials vs. classic Civic EG6 slider bar
   const rotaryGroup = new THREE.Group();
   root.add(rotaryGroup);
-  box(rotaryGroup, 0.28, 0.12, 0.06, -0.04, 0.84, 0.58, M.interiorTrim);
-  for (const kx of [-0.12, -0.04, 0.04]) {
+  box(rotaryGroup, 0.28, 0.11, 0.06, -0.14, 0.835, 0.56, M.interiorTrim);
+  for (const kx of [-0.22, -0.14, -0.06]) {
     const knob = new THREE.Mesh(new THREE.CylinderGeometry(0.020, 0.022, 0.024, 14), M.hub);
     knob.rotation.x = Math.PI / 2;
-    knob.position.set(kx, 0.84, 0.545);
+    knob.position.set(kx, 0.835, 0.525);
     rotaryGroup.add(knob);
   }
-  box(rotaryGroup, 0.026, 0.020, 0.015, -0.04, 0.895, 0.548, hazardMat);
+  box(rotaryGroup, 0.028, 0.018, 0.015, -0.14, 0.882, 0.525, hazardMat);
 
   const sliderGroup = new THREE.Group();
   root.add(sliderGroup);
-  box(sliderGroup, 0.27, 0.10, 0.055, -0.04, 0.84, 0.58, M.interiorTrim);
-  box(sliderGroup, 0.09, 0.014, 0.012, -0.10, 0.83, 0.55, new THREE.MeshBasicMaterial({ color: 0x3b82f6 }));
-  box(sliderGroup, 0.09, 0.014, 0.012, -0.01, 0.83, 0.55, new THREE.MeshBasicMaterial({ color: 0xef4444 }));
-  box(sliderGroup, 0.18, 0.012, 0.012, -0.04, 0.865, 0.55, M.hub);
+  box(sliderGroup, 0.27, 0.10, 0.055, -0.14, 0.835, 0.56, M.interiorTrim);
+  box(sliderGroup, 0.09, 0.014, 0.012, -0.20, 0.825, 0.53, new THREE.MeshBasicMaterial({ color: 0x3b82f6 }));
+  box(sliderGroup, 0.09, 0.014, 0.012, -0.11, 0.825, 0.53, new THREE.MeshBasicMaterial({ color: 0xef4444 }));
+  box(sliderGroup, 0.18, 0.012, 0.012, -0.14, 0.86, 0.53, M.hub);
 
   // Center console & illuminated gear selector
   box(root, 0.25, 0.29, 0.98, 0, 0.57, 0.12, M.interiorTrim);
@@ -392,7 +392,8 @@ export function makeCockpit(player, M, box, eye) {
   const ctx = info.getContext("2d");
   const infoTex = new THREE.CanvasTexture(info);
   infoTex.colorSpace = THREE.SRGBColorSpace;
-  const screen = panel(infoTex, 0.25, 0.156, -0.04, 0.97, 0.57, 0.028, false);
+  const screen = panel(infoTex, 0.26, 0.16, -0.14, 0.99, 0.545, 0.026, false);
+  screen.parent.rotation.set(-0.05, Math.PI + 0.12, 0);
 
   let activeId = "civic";
   let shown = "";
@@ -544,7 +545,7 @@ export function makeCockpit(player, M, box, eye) {
     setHighGfx(on) {
       highQuality = on;
       footLight.visible = on;
-      cabinLight.intensity = on ? 1.15 : 0.9;
+      cabinLight.intensity = on ? 1.95 : 1.45;
     },
     update(car, steerAngle, dt = 1 / 60) {
       if (car.vehicleId && car.vehicleId !== activeId) applyTheme(car.vehicleId);
