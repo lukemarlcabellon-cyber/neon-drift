@@ -3088,6 +3088,7 @@ function applyVehicle(id) {
   for (const [vid, vg] of Object.entries(variantGroups)) vg.visible = vid === spec.id && !inCar;
   const cb = byId("car-btn");
   if (cb) { cb.textContent = spec.short; cb.title = `${spec.name} (${spec.fuel.toUpperCase()}) · Press V to switch`; }
+  cockpit?.setVehicle?.(spec.id);
   snapPose();
   try { localStorage.setItem("neondrift_car", spec.id); } catch (e) { /* ignore */ }
   if (glbId !== spec.id || (!glb && MODELS[spec.id])) useModel(spec.id);

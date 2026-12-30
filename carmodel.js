@@ -44,7 +44,7 @@ export const MODELS = {
     head: [0.68, 0.88], tail: [0.76, 0.95], rev: [0.76, 0.82], ind: [0.79, 0.88, 0.76, 1.06],
     matTune: {
       vpc_v1_006_carpaint_1: { metalness: 0.38, roughness: 0.22 },
-      vpc_v1_006_13: { transparent: true, opacity: 0.58, roughness: 0.08, metalness: 0.2, depthWrite: false }, // window glass
+      vpc_v1_006_13: { color: new THREE.Color(0x090b10), transparent: false, opacity: 1, roughness: 0.08, metalness: 0.28, depthWrite: true }, // dark tinted windows & windshield
       vpc_v1_006_03: { transparent: true, opacity: 0.22, roughness: 0.08, metalness: 0.15, depthWrite: false }, // headlight lens
       vpc_v1_006_09: { transparent: true, opacity: 0.72, roughness: 0.12, metalness: 0.1, depthWrite: false }, // taillight lens
       vpc_v1_006_14: { metalness: 0.88, roughness: 0.18 }, // bright chrome
