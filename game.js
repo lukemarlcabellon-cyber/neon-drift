@@ -1321,10 +1321,10 @@ const SOUND_BANKS = {
       { rpm: 3500, url: "./sounds/vios/rpm_3500.wav" },
       { rpm: 5500, url: "./sounds/vios/rpm_5500.wav" },
     ],
-    start: "./sounds/vios/start.wav",
+    start: "./sounds/civic/start.wav",
     stop: "./sounds/civic/stop.wav",
     gain: 0.96,
-    pitchMul: 1.24,
+    pitchMul: 1.10,
   },
   vios: {
     layers: [
@@ -1333,8 +1333,9 @@ const SOUND_BANKS = {
       { rpm: 3500, url: "./sounds/vios/rpm_3500.wav" },
       { rpm: 5500, url: "./sounds/vios/rpm_5500.wav" },
     ],
-    start: "./sounds/vios/start.wav",
+    start: "./sounds/civic/start.wav",
     gain: 0.92,
+    startPitch: 0.92,
   },
   innova: {
     layers: [
@@ -1370,6 +1371,17 @@ const sound = (() => {
   let sampleBus = null, sampleFilter = null;
   let activeBankId = null, activeNodes = [], starterUntil = 0;
   const bankCache = new Map();
+  const rawCache = new Map();
+  function prefetchUrl(url) {
+    if (!url || rawCache.has(url)) return rawCache.get(url);
+    const p = fetch(url).then((r) => (r.ok ? r.arrayBuffer() : null)).catch(() => null);
+    rawCache.set(url, p);
+    return p;
+  }
+  for (const cfg of Object.values(SOUND_BANKS)) {
+    prefetchUrl(cfg.start);
+    prefetchUrl(cfg.stop);
+  }
   let oscs = [];                       // firing-frequency layers (fallback synth)
   let lfo = null, lfoPitch = null, lfoAmpGain = null;
   let exhSrc = null, exhFilt = null, exhGain = null;
@@ -1378,19 +1390,18 @@ const sound = (() => {
   let skidGain = null, skidFilt = null, windGain = null, windFilt = null, roadGain = null, roadFilt = null, turboOsc = null, turboGain = null;
 
   async function decodeUrl(url) {
-    const res = await fetch(url);
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const arr = await res.arrayBuffer();
-    return ac.decodeAudioData(arr);
+    const raw = await prefetchUrl(url);
+    if (!raw) throw new Error(`Failed to fetch ${url}`);
+    return ac.decodeAudioData(raw.slice(0));
   }
 
   function loadBank(vehicleId) {
     if (!ac || !SOUND_BANKS[vehicleId]) return null;
     if (bankCache.has(vehicleId)) return bankCache.get(vehicleId);
     const cfg = SOUND_BANKS[vehicleId];
-    const state = { ready: false, failed: false, layers: [], startBuf: null, stopBuf: null, gain: cfg.gain || 1, pitchMul: cfg.pitchMul || 1 };
+    const state = { ready: false, failed: false, layers: [], startBuf: null, stopBuf: null, gain: cfg.gain || 1, pitchMul: cfg.pitchMul || 1, startPitch: cfg.startPitch || 1, promise: null };
     bankCache.set(vehicleId, state);
-    Promise.all([
+    state.promise = Promise.all([
       Promise.all(cfg.layers.map(async (l) => ({ rpm: l.rpm, buf: await decodeUrl(l.url) }))),
       cfg.start ? decodeUrl(cfg.start).catch(() => null) : Promise.resolve(null),
       cfg.stop ? decodeUrl(cfg.stop).catch(() => null) : Promise.resolve(null),
@@ -1668,7 +1679,7 @@ const sound = (() => {
         }
       }
       const vtecBoost = !isDiesel && spec.vtec && active && thr > 0.2 ? Math.min(1, Math.max(0, (rpm - 4700) / 700)) : 0;
-      const pitchMul = (bank.pitchMul || 1) * (1 + vtecBoost * 0.12);
+      const pitchMul = (bank.pitchMul || 1) * (1 + vtecBoost * 0.07);
       for (let i = 0; i < n; i++) {
         const node = activeNodes[i];
         const rate = Math.min(2.15, Math.max(0.45, (rpm / node.rpm) * pitchMul));
@@ -1886,20 +1897,28 @@ const sound = (() => {
     ns.start(t);
     ns.stop(t + 0.2);
   }
+  function playStartBuf(bank) {
+    const src = ac.createBufferSource();
+    src.buffer = bank.startBuf;
+    if (bank.startPitch && bank.startPitch !== 1) src.playbackRate.value = bank.startPitch;
+    else if (bank.pitchMul && bank.pitchMul !== 1) src.playbackRate.value = 1 + (bank.pitchMul - 1) * 0.5;
+    const g = ac.createGain();
+    g.gain.value = 0.58;
+    src.connect(g);
+    g.connect(master);
+    src.start();
+    starterUntil = ac.currentTime + Math.min(1.6, bank.startBuf.duration * 0.45);
+  }
   function starter(vehicleId = "civic") {
     wake();
     if (!ac) return;
     const bank = loadBank(vehicleId);
     if (bank && bank.startBuf) {
-      const src = ac.createBufferSource();
-      src.buffer = bank.startBuf;
-      if (bank.pitchMul && bank.pitchMul !== 1) src.playbackRate.value = 1 + (bank.pitchMul - 1) * 0.5;
-      const g = ac.createGain();
-      g.gain.value = 0.72;
-      src.connect(g);
-      g.connect(master);
-      src.start();
-      starterUntil = ac.currentTime + Math.min(1.6, bank.startBuf.duration * 0.45);
+      playStartBuf(bank);
+      return;
+    }
+    if (bank && bank.promise && !bank.failed) {
+      bank.promise.then(() => { if (bank.startBuf) playStartBuf(bank); });
       return;
     }
     const t = ac.currentTime;
