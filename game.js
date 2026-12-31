@@ -1316,15 +1316,15 @@ function loadWorld(wd) {
 const SOUND_BANKS = {
   civic: {
     layers: [
-      { rpm: 800, url: "./sounds/civic/rpm_800.wav" },
-      { rpm: 1935, url: "./sounds/civic/rpm_1935.wav" },
-      { rpm: 3557, url: "./sounds/civic/rpm_3557.wav" },
-      { rpm: 4989, url: "./sounds/civic/rpm_4989.wav" },
-      { rpm: 6540, url: "./sounds/civic/rpm_6540.wav" },
+      { rpm: 800, url: "./sounds/vios/rpm_800.wav" },
+      { rpm: 2000, url: "./sounds/vios/rpm_2000.wav" },
+      { rpm: 3500, url: "./sounds/vios/rpm_3500.wav" },
+      { rpm: 5500, url: "./sounds/vios/rpm_5500.wav" },
     ],
-    start: "./sounds/civic/start.wav",
+    start: "./sounds/vios/start.wav",
     stop: "./sounds/civic/stop.wav",
-    gain: 1.05,
+    gain: 0.96,
+    pitchMul: 1.24,
   },
   vios: {
     layers: [
@@ -1388,7 +1388,7 @@ const sound = (() => {
     if (!ac || !SOUND_BANKS[vehicleId]) return null;
     if (bankCache.has(vehicleId)) return bankCache.get(vehicleId);
     const cfg = SOUND_BANKS[vehicleId];
-    const state = { ready: false, failed: false, layers: [], startBuf: null, stopBuf: null, gain: cfg.gain || 1 };
+    const state = { ready: false, failed: false, layers: [], startBuf: null, stopBuf: null, gain: cfg.gain || 1, pitchMul: cfg.pitchMul || 1 };
     bankCache.set(vehicleId, state);
     Promise.all([
       Promise.all(cfg.layers.map(async (l) => ({ rpm: l.rpm, buf: await decodeUrl(l.url) }))),
@@ -1592,6 +1592,7 @@ const sound = (() => {
     turboOsc.connect(turboGain);
     turboGain.connect(master);
     turboOsc.start();
+    for (const id of Object.keys(SOUND_BANKS)) loadBank(id);
     return true;
   }
 
@@ -1666,9 +1667,11 @@ const sound = (() => {
           }
         }
       }
+      const vtecBoost = !isDiesel && spec.vtec && active && thr > 0.2 ? Math.min(1, Math.max(0, (rpm - 4700) / 700)) : 0;
+      const pitchMul = (bank.pitchMul || 1) * (1 + vtecBoost * 0.12);
       for (let i = 0; i < n; i++) {
         const node = activeNodes[i];
-        const rate = Math.min(1.85, Math.max(0.45, rpm / node.rpm));
+        const rate = Math.min(2.15, Math.max(0.45, (rpm / node.rpm) * pitchMul));
         node.src.playbackRate.setTargetAtTime(rate, t, 0.02);
         let w = 0;
         if (lo === hi) w = i === lo ? 1 : 0;
@@ -1890,6 +1893,7 @@ const sound = (() => {
     if (bank && bank.startBuf) {
       const src = ac.createBufferSource();
       src.buffer = bank.startBuf;
+      if (bank.pitchMul && bank.pitchMul !== 1) src.playbackRate.value = 1 + (bank.pitchMul - 1) * 0.5;
       const g = ac.createGain();
       g.gain.value = 0.72;
       src.connect(g);
