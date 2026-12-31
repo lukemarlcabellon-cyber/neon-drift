@@ -74,13 +74,19 @@ export function stepForces(car, input, spec, gearState, surface, dt) {
   const creeping = dir !== 0 && !engineDead && !brake && !input.hand && (!isClutchMode || engage > 0.12);
   if (creeping && car.v * dir < CREEP_SPEED) car.v += dir * CREEP_ACCEL * dt;
 
-  // Brakes, handbrake, rolling/aero drag, engine braking
+  // Brakes, handbrake (rear tyres lock), engine-off gear compression lock, rolling/aero drag
   let dec;
-  if (input.hand) dec = HANDBRAKE_DEC;
+  if (input.hand) dec = HANDBRAKE_DEC * 0.72; // rear-only lock: slows less than 4-wheel brakes and induces oversteer
   else if (park) dec = PARK_DEC;
-  else if (brake) dec = maxBrakeDec * (0.16 + 0.84 * car.brakeAmt);
+  else if (brake) dec = maxBrakeDec * Math.pow(car.brakeAmt, 0.85);
   else if (creeping && car.v * dir <= CREEP_SPEED + 0.05) dec = 0;
   else dec = ROLL_DRAG + AERO_DRAG * car.v * car.v;
+
+  // Engine off + in gear (1..6 or R): compression holds tyres unless clutch is pressed past biting point
+  if (engineDead && (fwd || rev) && engage > 0.05) {
+    const gearHold = rev ? 14 : [16, 12, 9, 7, 5.5, 4.5][car.gearIdx - 1];
+    dec += gearHold * engage;
+  }
 
   if (!engineDead && dir !== 0 && !brake && !input.hand && car.v * dir > CREEP_SPEED + 0.05 && (!isClutchMode || engage > 0.15)) {
     const pull = (rev ? 2.4 : isCvt ? 1.1 : [3.0, 2.2, 1.6, 1.2, 0.95, 0.78][car.gearIdx - 1]) * engage;

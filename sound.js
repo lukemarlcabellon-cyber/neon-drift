@@ -396,5 +396,21 @@ export function createSound() {
     o.connect(g); g.connect(master); o.start(t); o.stop(t + 0.09);
   }
 
-  return { wake, setMuted, isMuted: () => muted, setEngine, setSkid, setRoadWind, shiftClunk, stop, collision, success, pop: (lvl) => { if (ac && engBus) pop(ac.currentTime + 0.01, lvl || 0.18); }, grind, starter, shutdown, stall };
+  function handbrake(engaged) {
+    wake(); if (!ac) return;
+    const t = ac.currentTime;
+    const clicks = engaged ? 4 : 1;
+    for (let i = 0; i < clicks; i++) {
+      const at = t + i * 0.042;
+      const o = ac.createOscillator(); o.type = "triangle";
+      o.frequency.setValueAtTime(engaged ? 1150 + i * 140 : 420, at);
+      o.frequency.exponentialRampToValueAtTime(engaged ? 320 : 140, at + 0.025);
+      const g = ac.createGain(); g.gain.setValueAtTime(0.0001, at);
+      g.gain.exponentialRampToValueAtTime(engaged ? 0.22 : 0.18, at + 0.004);
+      g.gain.exponentialRampToValueAtTime(0.0001, at + 0.032);
+      o.connect(g); g.connect(master); o.start(at); o.stop(at + 0.036);
+    }
+  }
+
+  return { wake, setMuted, isMuted: () => muted, setEngine, setSkid, setRoadWind, shiftClunk, handbrake, stop, collision, success, pop: (lvl) => { if (ac && engBus) pop(ac.currentTime + 0.01, lvl || 0.18); }, grind, starter, shutdown, stall };
 }

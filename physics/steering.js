@@ -30,7 +30,13 @@ export function stepSteering(car, input, spec, gearState, dt) {
     const most = car.grip / Math.abs(car.v);
 
     let yawRate = clamp(wanted, -most, most);
-    if (drv === "rwd" && fast > 1.2 && throttle > 0.35 && car.v > 0) {
+    const handSlide = !!input.hand && Math.abs(car.v) > 2.0 && Math.abs(car.steer) > 0.04;
+    if (handSlide) {
+      // Rear-tyre handbrake lock: induces sharp tail oversteer on any drivetrain
+      const hbTarget = Math.sign(car.steer) * clamp01(Math.abs(car.v) / 14) * 1.15;
+      car.oversteer = moveToward(car.oversteer || 0, hbTarget, 3.6 * dt);
+      yawRate += car.oversteer * 1.1;
+    } else if (drv === "rwd" && fast > 1.2 && throttle > 0.35 && car.v > 0) {
       const slideBuild = throttle * Math.abs(car.steer) * clamp01(fast / 12) * 0.72;
       const counter = Math.sign(car.oversteer || 0) !== 0 && Math.sign(car.steer) === -Math.sign(car.oversteer) ? 2.4 : 0;
       const targetOver = Math.sign(car.steer || car.oversteer || 0) * slideBuild;

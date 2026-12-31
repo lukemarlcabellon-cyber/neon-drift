@@ -54,10 +54,10 @@ export function selectHPattern(car, slot, clutchPressed) {
   const noClutch = isClutchMode && !clutchPressed && car.clutch < 0.55;
   if (slot === "R") {
     if (Math.abs(car.v) > ALMOST_STOP) {
-      car.grindEvent = 0.45;
+      car.grindEvent = 0.45; car.grindTrigger = true;
       return { ok: false, reason: "speed" };
     }
-    if (noClutch) { car.grindEvent = 0.45; car.jerkEvent = 0.35; }
+    if (noClutch) { car.grindEvent = 0.45; car.grindTrigger = true; car.jerkEvent = 0.35; }
     car.gear = "R";
     car.gearIdx = 1;
     return { ok: true, ground: noClutch };
@@ -67,7 +67,7 @@ export function selectHPattern(car, slot, clutchPressed) {
     const spec = getVehicle(car.vehicleId);
     const tops = gearTops(spec);
     const maxForGear = tops[n - 1];
-    if (noClutch) { car.grindEvent = 0.45; car.jerkEvent = 0.35; }
+    if (noClutch) { car.grindEvent = 0.45; car.grindTrigger = true; car.jerkEvent = 0.35; }
     if (isClutchMode && car.gear === "D" && n < car.gearIdx && Math.abs(car.v) > maxForGear * 1.04) {
       car.gearIdx = n;
       car.rpm = spec.redline + 420;
@@ -129,7 +129,7 @@ export function shiftUp(car, clutchPressed = false) {
   if (car.trans === "clutch") {
     const noClutch = !clutchPressed && car.clutch < 0.55;
     if (car.gear === "R") { car.gear = "N"; car.gearIdx = 1; return true; } // shifting to N never grinds
-    if (noClutch) { car.grindEvent = 0.45; car.jerkEvent = 0.35; }
+    if (noClutch) { car.grindEvent = 0.45; car.grindTrigger = true; car.jerkEvent = 0.35; }
     if (car.gear === "N") { car.gear = "D"; car.gearIdx = 1; return true; }
     if (car.gear === "D" && car.gearIdx < 6) {
       car.gearIdx += 1;
@@ -153,8 +153,8 @@ export function shiftDown(car, clutchPressed = false) {
     if (car.gear === "D" && car.gearIdx > 1) return selectHPattern(car, car.gearIdx - 1, clutchPressed).ok;
     if (car.gear === "D" && car.gearIdx === 1) { car.gear = "N"; car.gearIdx = 1; return true; } // to N: free
     if (car.gear === "N") {
-      if (Math.abs(car.v) > ALMOST_STOP) { car.grindEvent = 0.45; return false; }
-      if (!clutchPressed && car.clutch < 0.55) { car.grindEvent = 0.45; car.jerkEvent = 0.35; }
+      if (Math.abs(car.v) > ALMOST_STOP) { car.grindEvent = 0.45; car.grindTrigger = true; return false; }
+      if (!clutchPressed && car.clutch < 0.55) { car.grindEvent = 0.45; car.grindTrigger = true; car.jerkEvent = 0.35; }
       car.gear = "R"; car.gearIdx = 1; return true;
     }
     return false;

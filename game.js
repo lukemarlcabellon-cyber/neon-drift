@@ -1507,8 +1507,10 @@ function update(dt) {
   game.sparkCooldown = Math.max(0, (game.sparkCooldown || 0) - dt);
 
   input.axis = tilt.on ? tilt.axis : (steerMode !== "buttons" && Math.abs(uiSteerAxis) > 0.01) ? uiSteerAxis : view.mouse ? mouseAxis : 0;
-  const prevGrind = car.grindEvent || 0;
   const prevJerk = car.jerkEvent || 0;
+  const prevHand = !!car._prevHand;
+  car._prevHand = !!input.hand;
+  if (car._prevHand !== prevHand) sound.handbrake(car._prevHand);
   const stepRes = stepCar(car, input, dt, mapApi);
   setCarLevel(world.kind === "roam" && inGarage(car.x, car.z) ? car.y : 0);
   if (stepRes && stepRes.landed > 1.2) {
@@ -1517,7 +1519,7 @@ function update(dt) {
     game.shake = Math.min(0.25, stepRes.landed * 0.03);
     if (stepRes.landed > 3) sound.collision();
   }
-  if ((car.grindEvent || 0) > prevGrind + 0.05) { sound.grind(); flashGrind(); }
+  if (car.grindTrigger) { car.grindTrigger = false; sound.grind(); flashGrind(); }
   if (car.ignEvent === "stall") { sound.stall(); car.ignEvent = ""; syncIgnBtn(); }
   else if (car.ignEvent === "start") { sound.starter(car.vehicleId); car.ignEvent = ""; syncIgnBtn(); }
   else if (car.ignEvent === "stop") { sound.shutdown(car.vehicleId); car.ignEvent = ""; syncIgnBtn(); }

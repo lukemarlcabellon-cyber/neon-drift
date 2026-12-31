@@ -22,7 +22,7 @@ export const VEHICLES = {
     launchRpm: 4800,      // rpm
     driveForceN: 8480,    // N (8.0 m/s^2 * 1060 kg)
     reverseForceN: 4452,  // N (4.2 m/s^2 * 1060 kg)
-    brakeForceN: 10574,   // N (9.975 m/s^2 * 1060 kg)
+    brakeForceN: 10800,   // N (~10.2 m/s^2 sport hatch)
     gearTopsKmh: [42, 74, 108, 142, 175, 205],
     torqueMult: [1.0, 0.76, 0.58, 0.47, 0.4, 0.34],
     gripScale: 1.04,
@@ -71,7 +71,7 @@ export const VEHICLES = {
     launchRpm: 3200,
     driveForceN: 5930,    // N (5.44 m/s^2 * 1090 kg)
     reverseForceN: 3113,  // N
-    brakeForceN: 10148,   // N (9.31 m/s^2 * 1090 kg)
+    brakeForceN: 9600,    // N (~8.8 m/s^2 compact sedan)
     gearTopsKmh: [34, 62, 92, 120, 148, 172],
     torqueMult: [1.02, 0.78, 0.6, 0.48, 0.41, 0.34],
     gripScale: 0.96,
@@ -119,7 +119,7 @@ export const VEHICLES = {
     launchRpm: 2300,
     driveForceN: 9984,    // N (6.24 m/s^2 * 1600 kg)
     reverseForceN: 5242,  // N
-    brakeForceN: 13680,   // N (8.55 m/s^2 * 1600 kg)
+    brakeForceN: 12640,   // N (~7.9 m/s^2 heavy MPV)
     gearTopsKmh: [30, 56, 84, 114, 142, 168],
     torqueMult: [1.1, 0.82, 0.62, 0.5, 0.43, 0.36],
     gripScale: 0.88,
@@ -168,7 +168,7 @@ export const VEHICLES = {
     launchRpm: 2200,
     driveForceN: 13072,   // N (6.08 m/s^2 * 2150 kg)
     reverseForceN: 6863,  // N
-    brakeForceN: 17566,   // N (8.17 m/s^2 * 2150 kg)
+    brakeForceN: 15910,   // N (~7.4 m/s^2 heavy pickup)
     gearTopsKmh: [30, 58, 88, 120, 150, 175],
     torqueMult: [1.18, 0.86, 0.65, 0.52, 0.45, 0.37],
     gripScale: 0.84,
