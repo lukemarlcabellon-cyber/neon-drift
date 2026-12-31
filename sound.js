@@ -204,10 +204,10 @@ export function createSound() {
         }
       }
       const vtecBoost = !isDiesel && spec.vtec && active && thr > 0.2 ? Math.min(1, Math.max(0, (rpm - 4700) / 700)) : 0;
-      const pitchMul = (bank.pitchMul || 1) * (1 + vtecBoost * 0.07);
+      const pitchMul = (bank.pitchMul || 1) * (1 + vtecBoost * 0.04);
       for (let i = 0; i < n; i++) {
         const node = activeNodes[i];
-        node.src.playbackRate.setTargetAtTime(Math.min(2.15, Math.max(0.45, (rpm / node.rpm) * pitchMul)), t, 0.02);
+        node.src.playbackRate.setTargetAtTime(Math.min(1.48, Math.max(0.45, (rpm / node.rpm) * pitchMul)), t, 0.02);
         const w = lo === hi ? (i === lo ? 1 : 0) : i === lo ? Math.cos(blend * Math.PI * 0.5) : i === hi ? Math.sin(blend * Math.PI * 0.5) : 0;
         node.gain.gain.setTargetAtTime(w, t, 0.03);
       }
@@ -323,16 +323,13 @@ export function createSound() {
   function playStartBuf(bank) {
     const src = ac.createBufferSource(); src.buffer = bank.startBuf;
     if (bank.startPitch && bank.startPitch !== 1) src.playbackRate.value = bank.startPitch;
-    const g = ac.createGain(); g.gain.value = 0.58;
+    const g = ac.createGain(); g.gain.value = 0.38;
     src.connect(g); g.connect(master); src.start();
     starterUntil = ac.currentTime + Math.min(1.6, bank.startBuf.duration * 0.45);
   }
 
-  function starter(vehicleId = "civic") {
-    wake(); if (!ac) return;
-    const bank = loadBank(vehicleId);
-    if (bank && bank.startBuf) { playStartBuf(bank); return; }
-    if (bank && bank.promise && !bank.failed) { bank.promise.then(() => { if (bank.startBuf) playStartBuf(bank); }); return; }
+  function synthStarter() {
+    if (!ac) return;
     const t = ac.currentTime, o = ac.createOscillator(); o.type = "sawtooth";
     const f = ac.createBiquadFilter(); f.type = "bandpass"; f.frequency.setValueAtTime(340, t); f.Q.value = 2.4;
     const g = ac.createGain(); g.gain.setValueAtTime(0.001, t);
@@ -346,12 +343,23 @@ export function createSound() {
     o.connect(f); f.connect(g); g.connect(master); o.start(t); o.stop(t + 1.48);
   }
 
+  function starter(vehicleId = "civic") {
+    wake(); if (!ac) return;
+    const bank = loadBank(vehicleId);
+    if (bank && bank.startBuf) { playStartBuf(bank); return; }
+    if (bank && bank.promise && !bank.failed) {
+      bank.promise.then(() => { if (bank.startBuf) playStartBuf(bank); else synthStarter(); });
+      return;
+    }
+    synthStarter();
+  }
+
   function shutdown(vehicleId = "civic") {
     wake(); if (!ac) return;
     const bank = loadBank(vehicleId);
     if (bank && bank.stopBuf) {
       const src = ac.createBufferSource(); src.buffer = bank.stopBuf;
-      const g = ac.createGain(); g.gain.value = 0.72; src.connect(g); g.connect(master); src.start();
+      const g = ac.createGain(); g.gain.value = 0.42; src.connect(g); g.connect(master); src.start();
       return;
     }
     const t = ac.currentTime, o = ac.createOscillator(); o.type = "triangle";
