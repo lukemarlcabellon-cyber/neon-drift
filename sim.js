@@ -417,10 +417,12 @@ export function stepCar(car, input, dt) {
     // Responsive real-world kickdown: mashing throttle below 68% of current gear drops down cleanly.
     const kick = throttle > 0.82 && ratio < 0.68 && lower < 0.84;
     const downAt = brake || slopeDown ? 0.46 : 0.28;
+    // Upshift point must stay above the next gear's downshift point, or the box hunts.
+    const upMin = downAt + 0.08;
     let step = 0;
     const self = modeT === "auto" || car.launchRun;
     if (i > 1 && ((self && kick) || lower < (modeT === "auto" ? downAt : 0.24))) step = -1;
-    else if (self && i < 6 && ratio > upAt && !brake && !(slopeDown && car.load < 0.45 && ratio < 0.45)) step = 1;
+    else if (self && i < 6 && ratio > Math.max(upAt, upMin) && !brake && !(slopeDown && car.load < 0.45 && ratio < 0.45)) step = 1;
     if (step) {
       car.gearIdx += step;
       car.shiftCooldown = car.launchRun ? 0.18 : step > 0 ? 0.55 : 0.42;
@@ -476,6 +478,17 @@ export function stepCar(car, input, dt) {
         car.jerkEvent = Math.max(car.jerkEvent || 0, 0.6);
       }
     }
+  }
+  // Lugging: a tall gear fully engaged at very low speed shudders, then stalls.
+  const lugging = isClutchMode && !engineDead && fwd && car.gearIdx >= 3 && engage > 0.6 &&
+    !car.antiStall && !car.launchRun && Math.abs(car.v) < vTops[car.gearIdx - 1] * 0.12;
+  car.lugTime = lugging ? (car.lugTime || 0) + dt : 0;
+  if (lugging) car.shudder = Math.max(car.shudder, 0.7);
+  if (car.lugTime > 0.6) {
+    car.stalled = true;
+    car.ignEvent = "stall";
+    car.lugTime = 0;
+    car.jerkEvent = Math.max(car.jerkEvent || 0, 0.6);
   }
   if (car.engineOn === false || car.stalled) {
     rpmTarget = 0;
@@ -554,12 +567,12 @@ export function stepCar(car, input, dt) {
   if (!engineDead && throttle > 0 && top > 0 && ratio < 0.999 && !hold && engage > 0.02) {
     const base = (fwd ? 8 : 4.2) * spec.power;
     const boost = car.launchRun ? 1.15 : 1;
-    a = (fwd ? 1 : -1) * throttle * base * boost * engage * torqueCurve(car.rpm, car.vehicleId) * (1 - 0.5 * ratio * ratio * ratio);
+    a = (fwd ? 1 : -1) * Math.pow(throttle, 0.6) * base * boost * engage * torqueCurve(car.rpm, car.vehicleId) * (1 - 0.5 * ratio * ratio * ratio);
     if (fwd && isCvt) {
       a *= clamp(0.32 + ((car.cvtRatio || 2.6) - 0.58) * 0.15, 0.34, 0.68) * (1 - 0.35 * ratio);
     } else if (fwd) {
       a *= spec.torqueMult[car.gearIdx - 1];
-      if (car.gearIdx > 2) a *= car.launchRun ? 1 : 0.15 + 0.85 * clamp01((car.rpm - vIdle) / (vSpan * 0.48));
+      if (car.gearIdx > 2) a *= car.launchRun ? 1 : 0.5 + 0.5 * clamp01((car.rpm - vIdle) / (vSpan * 0.48));
     }
   }
   if (car.shiftBlip > 0 && !car.launchRun && !isCvt) a *= 0.6; // crisp shift torque dip
@@ -609,7 +622,7 @@ export function stepCar(car, input, dt) {
     // Downhill, engine braking builds with revs, so gravity can still gain speed first.
     const downhill = (car.grade || 0) * dir < -0.04;
     const drag = downhill ? Math.max(0, revs - 0.3) * (isCvt ? 1.6 : 1) : 0.35 + 0.65 * revs;
-    dec += pull * drag * fade * (1 - clamp01(car.gas));
+    dec += pull * drag * fade * clamp01(1 - car.gas / 0.15); // gone once the pedal is past 15%
   }
   car.v = moveToward(car.v, 0, dec * dt);
 
