@@ -3009,7 +3009,8 @@ function paintCar() {
   const col = paintOf(car.vehicleId);
   ownPaint.color.set(col);
   variantMats[car.vehicleId]?.color.set(col);
-  glb?.paint?.color.set(col);
+  if (glb?.paints) { for (const pm of glb.paints) pm.color.set(col); }
+  else glb?.paint?.color.set(col);
 }
 function setPaint(id, col) {
   try { localStorage.setItem(`neondrift_paint_${id}`, col); } catch (e) { /* ignore */ }

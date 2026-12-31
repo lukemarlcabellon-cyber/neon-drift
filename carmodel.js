@@ -1,38 +1,27 @@
 // GLB car bodies and the car selection screen.
-// All 4 standardized GLBs: units in meters, ground at y=0, centered, front +Z, car's left +X.
-// Wheel nodes: FL, FR, RL, RR with pivots already at wheel centers.
+// Standardized *_v2.glb models: meters, y=0 ground, centered, +Z front, +X car's left.
+// Wheels: FL, FR, RL, RR pivoted at wheel centers.
+// Lamps: real lens materials prefixed "lamp_head" / "lamp_tail" (zero overlay geometry).
 import * as THREE from "./vendor/three.module.min.js";
 import { mergeGeometries } from "./vendor/addons/BufferGeometryUtils.js";
 
-const CACHE_BUST = "?v=2";
-
-// Exact model-space lamp coordinates [x, y, z, width, height] (mirrored at +x and -x).
-// Placed 0.02 m outside the surface (+z for head, -z for tail).
 export const MODELS = {
   vios: {
-    file: "toyota_vios_2007.glb", bytes: 1850000, length: 4.4, halfWidth: 0.88,
-    paint: "material_10",
-    head: [0.66, 0.69, 1.81, 0.29, 0.18],
-    tail: [0.62, 0.80, -1.96, 0.29, 0.20],
+    file: "toyota_vios_2007_v2.glb", bytes: 1850000, length: 4.4, halfWidth: 0.88,
+    paints: ["material_10"],
   },
   civic: {
-    file: "honda_civic_eg_1993.glb", bytes: 425000, length: 4.2, halfWidth: 0.88,
-    paint: "Material_25",
-    head: [0.57, 0.61, 1.82, 0.39, 0.11],
-    tail: [0.57, 0.76, -1.91, 0.40, 0.13],
+    file: "honda_civic_eg_1993_v2.glb", bytes: 425000, length: 4.2, halfWidth: 0.88,
+    paints: ["Material_25", "Material_25_trim"],
   },
   innova: {
-    file: "toyota_innova_2017.glb", bytes: 2050000, length: 4.75, halfWidth: 0.93,
-    paint: "Skin",
-    head: [0.68, 0.95, 2.12, 0.30, 0.14],
-    tail: [0.59, 1.20, -2.23, 0.52, 0.18],
+    file: "toyota_innova_2017_v2.glb", bytes: 2050000, length: 4.75, halfWidth: 0.93,
+    paints: ["Skin"],
   },
   // Credit: "Toyota Hilux 2007" by David_Holiday (Sketchfab), CC-BY-4.0.
   hilux: {
-    file: "toyota_hilux_2007.glb", bytes: 1269548, length: 5.1, halfWidth: 0.95,
-    paint: "vpc_v1_006_carpaint_1",
-    head: [0.71, 0.92, 2.37, 0.34, 0.20],
-    tail: [0.83, 0.85, -2.45, 0.14, 0.33],
+    file: "toyota_hilux_2007_v2.glb", bytes: 1269548, length: 5.1, halfWidth: 0.95,
+    paints: ["vpc_v1_006_carpaint_1"],
   },
 };
 
@@ -42,12 +31,11 @@ export function loadCar(id, player, onProgress) {
   const cfg = MODELS[id];
   if (!cfg) return Promise.resolve(null);
   if (!cache.has(id)) {
-    const url = new URL(`./models/${cfg.file}${CACHE_BUST}`, import.meta.url).href;
-    // Loaded on demand: a missing loader file must not stop the whole game.
+    const url = new URL(`./models/${cfg.file}`, import.meta.url).href;
     const job = import("./vendor/addons/GLTFLoader.js")
       .then(({ GLTFLoader }) => new GLTFLoader().loadAsync(url, (e) => onProgress?.(Math.min(1, e.loaded / (e.total || cfg.bytes)))))
       .then((gltf) => prepare(gltf.scene, cfg));
-    job.catch(() => cache.delete(id)); // allow a retry
+    job.catch(() => cache.delete(id)); // allow retry on network hiccup
     cache.set(id, job);
   }
   return cache.get(id);
@@ -73,33 +61,73 @@ function mergeByMaterial(root) {
   }
 }
 
+function maskPaintTexture(mat) {
+  // White mask preserving original alpha cut-outs (e.g. Civic rear plate & taillight trim).
+  if (!mat?.map?.image || typeof document === "undefined") return;
+  const img = mat.map.image, cv = document.createElement("canvas");
+  cv.width = img.width; cv.height = img.height;
+  const x = cv.getContext("2d");
+  x.drawImage(img, 0, 0);
+  x.globalCompositeOperation = "source-in";
+  x.fillStyle = "#fff";
+  x.fillRect(0, 0, cv.width, cv.height);
+  const t = mat.map.clone();
+  t.source = new THREE.Source(cv);
+  t.needsUpdate = true;
+  mat.map = t;
+}
+
 export function prepare(src, cfg) {
   const body = new THREE.Group();
   const wheels = new THREE.Group();
   const root = new THREE.Group();
   root.add(body, wheels);
 
-  // Locate the 4 standardized wheel nodes (FL, FR, RL, RR) without transforming parts.
   const WHEEL_NAMES = ["FL", "FR", "RL", "RR"];
   const wheelNodes = {};
-  let paint = null;
+  const paintSet = new Set(cfg.paints || []);
+  const paintMats = [];
+  const headMats = [];
+  const tailMats = [];
+  const clonedByUuid = new Map();
+  const maskedUuids = new Set();
 
   src.updateMatrixWorld(true);
   src.traverse((o) => {
     if (WHEEL_NAMES.includes(o.name)) wheelNodes[o.name] = o;
     if (!o.isMesh) return;
-    const m = o.material;
     if (!o.geometry.attributes.normal) o.geometry.computeVertexNormals();
-    if (m.name === cfg.paint) {
-      paint = m;
-      m.metalness = 0.36;
-      m.roughness = 0.24;
-      m.transparent = false;
-      m.depthWrite = true;
-      m.alphaTest = 0;
+
+    let m = o.material;
+    const name = m.name || "";
+
+    // Clone real lamp lens materials per car instance so braking on one car never lights another.
+    if (name.startsWith("lamp_head") || name.startsWith("lamp_tail")) {
+      if (!clonedByUuid.has(m.uuid)) {
+        const cl = m.clone();
+        cl.emissiveIntensity = name.startsWith("lamp_head") ? 1.0 : 1.0;
+        clonedByUuid.set(m.uuid, cl);
+        if (name.startsWith("lamp_head")) headMats.push(cl);
+        else tailMats.push(cl);
+      }
+      m = clonedByUuid.get(m.uuid);
+      o.material = m;
+      o.castShadow = false;
+      return;
     }
-    if (m.emissive) m.emissive.setHex(0);
-    // Keep every glass material exactly as modeled (e.g. Innova "glass_dark" stays dark & opaque).
+
+    // Recolor ONLY the specified paint materials, preserving alphaMap & transparent settings.
+    if (paintSet.has(name)) {
+      if (!maskedUuids.has(m.uuid)) {
+        maskedUuids.add(m.uuid);
+        m.metalness = 0.36;
+        m.roughness = 0.24;
+        maskPaintTexture(m);
+        paintMats.push(m);
+      }
+    }
+
+    // Never override glass_dark or any other non-paint material.
     o.castShadow = !m.transparent;
   });
 
@@ -107,21 +135,7 @@ export function prepare(src, cfg) {
     throw new Error(`Missing standardized wheel node(s) in ${cfg.file}`);
   }
 
-  // White paint texture mask keeps cut-outs while letting any chosen paint color read true.
-  if (paint?.map?.image && typeof document !== "undefined") {
-    const img = paint.map.image, cv = document.createElement("canvas");
-    cv.width = img.width; cv.height = img.height;
-    const x = cv.getContext("2d");
-    x.drawImage(img, 0, 0);
-    x.globalCompositeOperation = "source-in";
-    x.fillStyle = "#fff"; x.fillRect(0, 0, cv.width, cv.height);
-    const t = paint.map.clone();
-    t.source = new THREE.Source(cv);
-    t.needsUpdate = true;
-    paint.map = t;
-  }
-
-  // Build wheel list using each GLB node's exact wheel-center pivot (no rotation offsets).
+  // Build wheel list using each GLB node's exact wheel-center pivot.
   const list = WHEEL_NAMES.map((name) => {
     const node = wheelNodes[name];
     const b = new THREE.Box3().setFromObject(node, true);
@@ -132,60 +146,34 @@ export function prepare(src, cfg) {
     wheels.add(pivot);
     pivot.updateMatrixWorld(true);
     pivot.attach(node);
-    // Keep wheel node local transform clean so rotation.x (spin) and rotation.y (steer) are pure.
     node.rotation.set(0, 0, 0);
     return {
       name,
       pivot,
-      roll: pivot, // spin on pivot.rotation.x, steer on pivot.rotation.y with order 'YXZ'
+      roll: pivot,
       front: name === "FL" || name === "FR",
       r,
       y: pivot.position.y,
     };
   });
 
-  // Attach remaining body meshes directly under body and merge same-material pieces.
   body.add(src);
   body.updateMatrixWorld(true);
   mergeByMaterial(src);
   body.updateMatrixWorld(true);
 
-  // Additive glow lamp planes mounted 0.02 m outside each lens as children of body (model root).
-  const head = new THREE.MeshBasicMaterial({
-    color: new THREE.Color("#fff2cc"),
-    transparent: true,
-    opacity: 0.72,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-    depthTest: true,
-  });
-  const tail = new THREE.MeshBasicMaterial({
-    color: new THREE.Color("#ff1a1a"),
-    transparent: true,
-    opacity: 0.45,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-    depthTest: true,
-  });
-
-  const [hx, hy, hz, hw, hh] = cfg.head;
-  const [tx, ty, tz, tw, th] = cfg.tail;
-  const headGeo = new THREE.PlaneGeometry(hw, hh);
-  const tailGeo = new THREE.PlaneGeometry(tw, th);
-  for (const s of [1, -1]) {
-    const hMesh = new THREE.Mesh(headGeo, head);
-    hMesh.position.set(s * hx, hy, hz + 0.02); // +Z facing forward, 0.02 m outside surface
-    hMesh.castShadow = false;
-    body.add(hMesh);
-
-    const tMesh = new THREE.Mesh(tailGeo, tail);
-    tMesh.position.set(s * tx, ty, tz - 0.02); // -Z facing rearward, 0.02 m outside surface
-    tMesh.rotation.y = Math.PI;
-    tMesh.castShadow = false;
-    body.add(tMesh);
-  }
-
-  return { root, body, wheels, parts: list, paint, head, tail, hl: cfg.length / 2, hw: cfg.halfWidth };
+  return {
+    root,
+    body,
+    wheels,
+    parts: list,
+    paint: paintMats[0] || null,
+    paints: paintMats,
+    headMats,
+    tailMats,
+    hl: cfg.length / 2,
+    hw: cfg.halfWidth,
+  };
 }
 
 const PAINTS = ["#c8102e", "#e6ecf5", "#1b1d24", "#8b93a3", "#1f5fd0", "#ffb000", "#1f9d63", "#5ef2ff"];

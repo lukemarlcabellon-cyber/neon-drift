@@ -80,12 +80,10 @@ export function makeLights({ player, night, typing }) {
     player.revMat.visible = !glb || player.revMat.color.r > 0.6;
     for (const m of [player.indLeftMat, player.indRightMat]) m.visible = !glb || m.color.r > 0.5;
     if (glb) {
-      glb.head.visible = main !== "off";
-      glb.head.color.set("#fff2cc").multiplyScalar({ park: 0.35, low: 0.95, high: 1.75 }[main] || 0);
-      if (glb.tail) {
-        glb.tail.visible = tailLit;
-        glb.tail.color.set("#ff1a1a").multiplyScalar(braking ? 1.45 : 0.38);
-      }
+      const headInt = main === "off" ? 0 : main === "park" ? 0.45 : 1.0;
+      const tailInt = braking ? 2.5 : tailLit ? 1.0 : 0;
+      if (glb.headMats) for (const m of glb.headMats) m.emissiveIntensity = headInt;
+      if (glb.tailMats) for (const m of glb.tailMats) m.emissiveIntensity = tailInt;
     }
   };
 }
