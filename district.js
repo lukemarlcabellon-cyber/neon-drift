@@ -3,6 +3,7 @@ import * as THREE from "./vendor/three.module.min.js";
 import { heightAt } from "./hills.js";
 import { WIND, windZ } from "./sim.js";
 import { G, garageWalls } from "./garage.js";
+import { mergeStatic } from "./mobile.js";
 
 export function addDistrict(g, wd, M) {
   const ox = -wd.w / 2, oz = -wd.d / 2;
@@ -57,13 +58,25 @@ export function addDistrict(g, wd, M) {
   const pole = std(0x2a2d40), lamp = basic(0xfff0c0), leaf = std(0x1f4d46);
   const ground = (x, z) => [x + ox, heightAt(x + ox), z + oz];
   const polePts = [], lampPts = [], leafPts = [], trunkPts = [];
-  for (let i = 0, x = 205; x < WIND.x1 - 5; x += 14, i++) {
-    const [px, y, pz] = ground(x, windZ(x) + (i % 2 ? 1 : -1) * (WIND.hw + 1));
+  for (let i = 0, x = WIND.x0 + 10; x < WIND.x1 - 5; x += 18, i++) {
+    const [px, y, pz] = ground(x, windZ(x) + (i % 2 ? 1 : -1) * (WIND.hw + 1.2));
     polePts.push([px, y + 2.25, pz]);
     lampPts.push([px, y + 4.6, pz]);
-    const [tx, ty, tz] = ground(x + 7, windZ(x + 7) + (i % 2 ? -1 : 1) * (WIND.hw + 5));
+    const [tx, ty, tz] = ground(x + 9, windZ(x + 9) + (i % 2 ? -1 : 1) * (WIND.hw + 5.5));
     leafPts.push([tx, ty + 2.6, tz]);
     trunkPts.push([tx, ty + 0.4, tz]);
+  }
+  // Rural valley & highway roadside trees and lamps (x: 560..1320)
+  for (let i = 0, x = 570; x < 1320; x += 38, i++) {
+    const [lx, ly, lz] = ground(x, 480 + (i % 2 ? 1 : -1) * 9.5);
+    polePts.push([lx, ly + 2.25, lz]);
+    lampPts.push([lx, ly + 4.6, lz]);
+    const [tx, ty, tz] = ground(x + 16, 480 + (i % 2 ? -1 : 1) * 14);
+    leafPts.push([tx, ty + 2.6, tz]);
+    trunkPts.push([tx, ty + 0.4, tz]);
+    const [hx, hy, hz] = ground(x + 10, 30 + (i % 2 ? 1 : -1) * 11.5);
+    polePts.push([hx, hy + 2.25, hz]);
+    lampPts.push([hx, hy + 4.6, hz]);
   }
   makeIM(poleGeo, pole, polePts);
   makeIM(lampGeo, lamp, lampPts);
@@ -89,13 +102,13 @@ export function addDistrict(g, wd, M) {
         .rotation.y = s * Math.PI / 2;
     }
   };
-  sign(186, 267, "HILL 16%", "#a86a10");
-  sign(345, windZ(345) + WIND.hw + 1, "VIEWPOINT", "#14663f");
-  sign(30, 268, "PARKING", "#1b4fa8");
-  sign(356, 174, "DRIFT PLAZA", "#7a2a8f");
-  sign(194, 362, "SOUTH BLVD", "#14663f");
-  sign(518, 92, "HIGHWAY 780M", "#14663f");
-  sign(742, 108, "LOOP", "#1b4fa8");
+  sign(258, 392, "MOUNTAIN 14%", "#a86a10");
+  sign(458, 355, "SUMMIT VIEW", "#14663f");
+  sign(36, 266, "PARKING", "#1b4fa8");
+  sign(448, 224, "DRIFT PLAZA", "#7a2a8f");
+  sign(560, 466, "RURAL VALLEY", "#14663f");
+  sign(560, 44, "HIGHWAY 1.3KM", "#14663f");
+  sign(1322, 130, "EAST LOOP", "#1b4fa8");
 
   const concrete = std(0x3a3d52), edge = basic(0xb388ff);
   const slab = (x0, x1, z0, z1, y, mat = concrete, t = 0.2) =>
@@ -137,35 +150,62 @@ export function addDistrict(g, wd, M) {
   }
 }
 
-// Hide far objects using squared distance (no sqrt) and 2-tier LOD (props cull closer than tall buildings).
-export function makeCuller(group) {
-  const box = new THREE.Box3(), size = new THREE.Vector3();
-  const items = [];
-  for (const o of group.children) {
-    if (!o.visible) continue;
+// Spatial 160m x 160m chunk streamer: batches meshes per chunk and culls entire chunks by distance.
+export function makeChunkStreamer(group, wd, excludeSet = new Set()) {
+  const CHUNK = 160;
+  const box = new THREE.Box3(), size = new THREE.Vector3(), center = new THREE.Vector3();
+  const chunks = new Map();
+  const keepTop = [];
+
+  for (const o of [...group.children]) {
+    if (!o.visible || excludeSet.has(o) || o.userData?.isGround) {
+      keepTop.push(o);
+      continue;
+    }
     box.setFromObject(o);
-    if (box.isEmpty()) continue;
+    if (box.isEmpty()) { keepTop.push(o); continue; }
     box.getSize(size);
-    if (size.length() > 60) continue;
-    const isSmall = size.y < 5 && Math.max(size.x, size.z) < 10;
-    items.push({ o, x: (box.min.x + box.max.x) * 0.5, z: (box.min.z + box.max.z) * 0.5, isSmall });
+    if (size.x > 165 || size.z > 165) { keepTop.push(o); continue; }
+    box.getCenter(center);
+    const cx = Math.floor(center.x / CHUNK);
+    const cz = Math.floor(center.z / CHUNK);
+    const key = `${cx},${cz}`;
+    if (!chunks.has(key)) {
+      const cg = new THREE.Group();
+      cg.userData.chunkCenter = { x: (cx + 0.5) * CHUNK, z: (cz + 0.5) * CHUNK };
+      chunks.set(key, cg);
+      group.add(cg);
+    }
+    chunks.get(key).add(o);
   }
+
+  for (const cg of chunks.values()) {
+    mergeStatic(cg, excludeSet);
+    cg.updateMatrixWorld(true);
+    cg.traverse((o) => {
+      if (o !== cg && !excludeSet.has(o)) {
+        o.matrixAutoUpdate = false;
+        o.updateMatrix();
+      }
+    });
+  }
+
+  const list = [...chunks.values()];
   return (p, far) => {
-    const far2 = far * far;
-    const propFar = far * 0.72;
-    const propFar2 = propFar * propFar;
-    for (const it of items) {
-      const dx = it.x - p.x, dz = it.z - p.z;
-      const limit2 = it.isSmall ? propFar2 : far2;
+    const pad = CHUNK * 0.72;
+    const limit2 = (far + pad) * (far + pad);
+    for (const cg of list) {
+      const c = cg.userData.chunkCenter;
+      const dx = c.x - p.x, dz = c.z - p.z;
       const vis = dx * dx + dz * dz < limit2;
-      if (it.o.visible !== vis) it.o.visible = vis;
+      if (cg.visible !== vis) cg.visible = vis;
     }
   };
 }
 
-// North-up map of roads and buildings with an arrow for the car.
+// North-up map of roads and buildings with an arrow for the car (220m view).
 export function drawMinimap(ctx, wd, car) {
-  const S = ctx.canvas.width, k = S / 150; // shows 150 m across
+  const S = ctx.canvas.width, k = S / 220;
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.fillStyle = "#0a0b16";
   ctx.fillRect(0, 0, S, S);
@@ -175,9 +215,9 @@ export function drawMinimap(ctx, wd, car) {
   ctx.strokeStyle = "#414663";
   ctx.lineWidth = WIND.hw * 2;
   ctx.beginPath();
-  for (let x = WIND.x0; x <= WIND.x1; x += 3) ctx.lineTo(x, windZ(x));
+  for (let x = WIND.x0; x <= WIND.x1; x += 4) ctx.lineTo(x, windZ(x));
   ctx.stroke();
-  const minX = car.x - 85, maxX = car.x + 85, minZ = car.z - 85, maxZ = car.z + 85;
+  const minX = car.x - 125, maxX = car.x + 125, minZ = car.z - 125, maxZ = car.z + 125;
   for (const o of wd.obstacles) {
     if (o.kind !== "building" && o.kind !== "house") continue;
     if (o.x + o.w < minX || o.x > maxX || o.z + o.d < minZ || o.z > maxZ) continue;
@@ -188,8 +228,8 @@ export function drawMinimap(ctx, wd, car) {
   ctx.rotate(-car.h);
   ctx.fillStyle = "#5ef2ff";
   ctx.beginPath();
-  ctx.moveTo(0, 6);
-  ctx.lineTo(4, -5);
-  ctx.lineTo(-4, -5);
+  ctx.moveTo(0, 7);
+  ctx.lineTo(4.5, -5.5);
+  ctx.lineTo(-4.5, -5.5);
   ctx.fill();
 }

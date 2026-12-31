@@ -1,15 +1,22 @@
 // Free Roam terrain. Height depends only on map x (east-west), so north-south roads stay level.
 import * as THREE from "./vendor/three.module.min.js";
-const STEP = 2, HALF = 390; // HALF = roam world width / 2 (780 m)
-// [map x, grade]: 9% climb, 16% steep hill, then 6%. Flat elsewhere (town, parking lot, cross streets).
-const P = [[197, 0], [205, .09], [255, .09], [263, 0], [277, 0], [283, .16], [337, .16], [343, 0], [356, 0], [362, .06], [374, .06], [380, 0]];
+const STEP = 2, HALF = 700; // HALF = roam world width / 2 (1400 m)
+// [map x, grade]: flat city (0..270), 9% climb, 14% mountain climb, summit plateau (435..530),
+// -10% descent into rural valley, gentle foothills, then flat eastern rural & highway loop (760..1400).
+const P = [
+  [270, 0], [278, .09], [336, .09], [344, 0],
+  [362, 0], [370, .14], [430, .14], [438, 0],
+  [526, 0], [536, -.10], [642, -.10], [652, 0],
+  [668, 0], [676, .04], [708, .04], [716, 0],
+  [724, 0], [732, -.04], [764, -.04], [772, 0],
+];
 const gradeAt = (x) => {
   for (let i = 1; i < P.length; i++) if (x >= P[i - 1][0] && x < P[i][0])
     return P[i - 1][1] + (P[i][1] - P[i - 1][1]) * (x - P[i - 1][0]) / (P[i][0] - P[i - 1][0]);
   return 0;
 };
 const H = [0];
-for (let x = 0; x < 780; x += STEP) H.push(H[H.length - 1] + (gradeAt(x + .5) + gradeAt(x + 1.5)));
+for (let x = 0; x < 1400; x += STEP) H.push(H[H.length - 1] + (gradeAt(x + .5) + gradeAt(x + 1.5)));
 let on = false;
 export const enableHills = (v) => { on = v; };
 // wx is the 3D scene x. Linear between samples, matching the sliced meshes exactly.

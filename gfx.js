@@ -1319,20 +1319,24 @@ export function addWorldDetails(g, wd, ox, oz, gfx, M) {
     const hRoads = wd.roads.filter((r) => r.dir === "h");
     const vRoads = wd.roads.filter((r) => r.dir === "v");
 
-    // Crosswalks at every road intersection
+    // Crosswalks at every valid road intersection (adapts to 14m/18m road widths)
     for (const hr of hRoads) {
       const hcz = hr.z + hr.d / 2;
+      const hw = hr.d / 2;
       for (const vr of vRoads) {
         const vcx = vr.x + vr.w / 2;
+        if (vcx < hr.x || vcx > hr.x + hr.w || hcz < vr.z || hcz > vr.z + vr.d) continue;
+        const vw = vr.w / 2;
         for (const s of [-1, 1]) {
-          // Zebra stripes across horizontal arms
-          for (let off = -3.4; off <= 3.41; off += 1.13) {
-            crossRects.push({ cx: vcx + s * 6.4 + ox, cz: hcz + off + oz, w: 2.2, d: 0.48 });
-            crossRects.push({ cx: vcx + off + ox, cz: hcz + s * 6.4 + oz, w: 0.48, d: 2.2 });
+          for (let off = -(hw - 1.4); off <= (hw - 1.39); off += 1.25) {
+            crossRects.push({ cx: vcx + s * (vw + 1.4) + ox, cz: hcz + off + oz, w: 2.2, d: 0.48 });
+          }
+          for (let off = -(vw - 1.4); off <= (vw - 1.39); off += 1.25) {
+            crossRects.push({ cx: vcx + off + ox, cz: hcz + s * (hw + 1.4) + oz, w: 0.48, d: 2.2 });
           }
           // Stop lines
-          crossRects.push({ cx: vcx + s * 8.1 + ox, cz: hcz + oz, w: 0.28, d: 9.2 });
-          crossRects.push({ cx: vcx + ox, cz: hcz + s * 8.1 + oz, w: 9.2, d: 0.28 });
+          crossRects.push({ cx: vcx + s * (vw + 3.1) + ox, cz: hcz + oz, w: 0.28, d: hr.d - 0.8 });
+          crossRects.push({ cx: vcx + ox, cz: hcz + s * (hw + 3.1) + oz, w: vr.w - 0.8, d: 0.28 });
         }
       }
     }
@@ -1369,11 +1373,11 @@ export function addWorldDetails(g, wd, ox, oz, gfx, M) {
           );
 
           // Sidewalk boulevard trees between street lamps
-          for (const tx of [x0 + 16, x0 + 54]) {
+          for (const tx of [x0 + bw * 0.26, x0 + bw * 0.74]) {
             treeList.push({ x: tx + ox, z: z0 + 1.85 + oz, scale: 0.9 + rng() * 0.25, rot: rng() * 6.28 });
             treeList.push({ x: tx + ox, z: z1 - 1.85 + oz, scale: 0.9 + rng() * 0.25, rot: rng() * 6.28 });
           }
-          for (const tz of [z0 + 20, z0 + 50]) {
+          for (const tz of [z0 + bd * 0.28, z0 + bd * 0.72]) {
             treeList.push({ x: x0 + 1.65 + ox, z: tz + oz, scale: 0.85 + rng() * 0.25, rot: rng() * 6.28 });
             treeList.push({ x: x1 - 1.65 + ox, z: tz + oz, scale: 0.85 + rng() * 0.25, rot: rng() * 6.28 });
           }

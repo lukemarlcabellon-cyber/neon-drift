@@ -29,7 +29,7 @@ import {
 // ---------- DOM ----------
 import { heightAt, slopeAt, applyHills, enableHills, fly } from "./hills.js";
 import { mergeStatic, makeAutoScale, makeTilt } from "./mobile.js";
-import { addDistrict, makeCuller, drawMinimap } from "./district.js";
+import { addDistrict, makeChunkStreamer, drawMinimap } from "./district.js";
 import { G, inGarage, garageSurface } from "./garage.js";
 import { setCarLevel } from "./hills.js";
 import { VEHICLE_ORDER, getVehicle } from "./vehicles.js";
@@ -1279,7 +1279,7 @@ function updateMap(dt) {
   const roam = mode === "roam" && state === "playing";
   mapEl.classList.toggle("hidden", !roam);
   if (roam) drawMinimap(mapCtx, world, car);
-  if (cull) cull(player.group.position, state === "menu" ? 1e4 : highGfx ? 185 : 105);
+  if (cull) cull(player.group.position, state === "menu" ? 1e4 : highGfx ? 290 : 175);
 }
 
 function loadWorld(wd) {
@@ -1294,22 +1294,29 @@ function loadWorld(wd) {
   worldGroup = buildWorldScene(wd);
   applyHills(worldGroup);
   if (wd.kind === "roam") { addDistrict(worldGroup, wd, M); buildTraffic(wd); } else { trafficCars = []; }
-  mergeStatic(worldGroup, new Set(targetFx ? [targetFx.fill, targetFx.pm] : []));
-  cull = makeCuller(worldGroup);
+  const exclude = new Set([...trafficCars.map((t) => t.mesh), ...(targetFx ? [targetFx.fill, targetFx.pm] : [])]);
+  if (wd.kind === "roam") {
+    cull = makeChunkStreamer(worldGroup, wd, exclude);
+  } else {
+    mergeStatic(worldGroup, exclude);
+    cull = null;
+  }
   worldGroup.updateMatrixWorld(true);
   const trafficSet = new Set(trafficCars.map((t) => t.mesh));
-  worldGroup.traverse((o) => {
-    if (o !== worldGroup && !trafficSet.has(o)) {
-      o.matrixAutoUpdate = false;
-      o.updateMatrix();
-    }
-  });
+  if (wd.kind !== "roam") {
+    worldGroup.traverse((o) => {
+      if (o !== worldGroup && !trafficSet.has(o)) {
+        o.matrixAutoUpdate = false;
+        o.updateMatrix();
+      }
+    });
+  }
   scene.add(worldGroup);
   drivingFx.clear();
   applyGraphics();
   player.group.position.set(wd.start.x - wd.w / 2, 0, wd.start.z - wd.d / 2);
   const maxSpan = Math.max(wd.w, wd.d);
-  scene.fog.density = maxSpan < 120 ? 0.0055 : 0.005;
+  scene.fog.density = maxSpan < 120 ? 0.0055 : 0.0036;
 }
 
 // ---------- Sound (Real WAV RPM banks + Web Audio fallback) ----------

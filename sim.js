@@ -846,7 +846,7 @@ function addBounds(wd) {
 }
 
 // Winding hill road: centre line z = windZ(x), half width hw, guardrails on both edges.
-export const WIND = { x0: 195, x1: 360, z: 260, amp: 15, wave: 82.5, hw: 4.5 };
+export const WIND = { x0: 265, x1: 620, z: 380, amp: 22, wave: 118, hw: 6.5 };
 export const windZ = (x) => WIND.z + WIND.amp * (1 - Math.cos((x - WIND.x0) * 2 * Math.PI / WIND.wave));
 
 // Push the car off a guardrail, square to the road's direction.
@@ -863,39 +863,60 @@ function railHit(car) {
   return { x: nx * sign * depth, z: nz * sign * depth, depth };
 }
 
-// ---------- Free roam ----------
+// ---------- Free roam (1400m x 900m connected city, highway, mountain & rural map) ----------
 export function makeRoamWorld() {
-  const wd = makeWorld(780, 390);
+  const wd = makeWorld(1400, 900);
   wd.kind = "roam";
-  const HR = 5;
-  const hCenters = [20, 100, 180];
-  const vCenters = [30, 110, 190, 270, 350, 430, 510, 750];
-  for (const c of hCenters) wd.roads.push({ x: 0, z: c - HR, w: 780, d: HR * 2, dir: "h" });
+  const HR = 7; // 14 m wide city & rural avenues
+  const HW = 9; // 18 m wide long straight highways
+  // Long straight north highway (z=30, 1.36km) & city avenues (z=130, 230)
+  wd.roads.push({ x: 0, z: 30 - HW, w: 1360, d: HW * 2, dir: "h" });
+  for (const c of [130, 230]) wd.roads.push({ x: 0, z: c - HR, w: 1360, d: HR * 2, dir: "h" });
+  // City north-south avenues + rural & eastern highway connectors
+  const vCenters = [40, 140, 240, 340, 440, 540, 840, 1120, 1340];
   for (const c of vCenters) {
-    const len = c < 200 || c === 430 || c === 510 || c === 750 ? 375 : 200;
-    wd.roads.push({ x: c - HR, z: 0, w: HR * 2, d: len, dir: "v" });
+    const len = c < 250 || c >= 540 ? 790 : 250;
+    wd.roads.push({ x: c - HR, z: 20, w: HR * 2, d: len, dir: "v" });
   }
-  wd.roads.push({ x: 0, z: 255, w: 195, d: 10, dir: "h" }); // residential street
-  wd.roads.push({ x: 0, z: 365, w: 780, d: 10, dir: "h" }); // south highway boulevard loop
+  wd.roads.push({ x: 0, z: 254, w: 245, d: 12, dir: "h" }); // residential street (to car park & houses)
+  wd.roads.push({ x: 540, z: 480 - HR, w: 800, d: HR * 2, dir: "h" }); // rural valley road
+  wd.roads.push({ x: 0, z: 780 - HW, w: 1360, d: HW * 2, dir: "h" }); // south straight highway boulevard
+
   // Highway rest stop / top-speed turnaround plaza at east end
-  wd.lots.push({ x: 690, z: 108, w: 52, d: 64 });
-  // Ambient traffic lanes for lightweight AI cars
+  wd.lots.push({ x: 1265, z: 145, w: 64, d: 72 });
+  // Rural rest-stop parking lot
+  wd.lots.push({ x: 860, z: 492, w: 68, d: 44 });
+  for (let i = 0; i < 12; i++) {
+    const bay = { x: 866 + i * 4.8, z: 496, w: 4.2, d: 6.2, open: "south" };
+    wd.bays.push(bay);
+    if (i % 3 === 1) parked(wd, bay.x + 2.1, bay.z + 3.1, false, 1, CAR_COLORS[i % CAR_COLORS.length]);
+  }
+
+  // Ambient traffic lanes for lightweight AI cars across wider roads
   wd.trafficLanes = [
-    { axis: "x", fixed: 102.5, min: 15, max: 760, dir: 1, speed: 12 },
-    { axis: "x", fixed: 97.5,  min: 15, max: 760, dir: -1, speed: 14 },
-    { axis: "x", fixed: 22.5,  min: 15, max: 760, dir: 1, speed: 16 },
-    { axis: "x", fixed: 182.5, min: 15, max: 760, dir: 1, speed: 11 },
-    { axis: "x", fixed: 367.5, min: 20, max: 750, dir: -1, speed: 15 },
-    { axis: "z", fixed: 192.5, min: 20, max: 360, dir: 1, speed: 10 },
+    { axis: "x", fixed: 34,  min: 20, max: 1330, dir: 1,  speed: 19 },
+    { axis: "x", fixed: 26,  min: 20, max: 1330, dir: -1, speed: 18 },
+    { axis: "x", fixed: 133.5, min: 20, max: 1330, dir: 1, speed: 14 },
+    { axis: "x", fixed: 126.5, min: 20, max: 1330, dir: -1, speed: 14 },
+    { axis: "x", fixed: 233.5, min: 20, max: 1330, dir: 1, speed: 12 },
+    { axis: "x", fixed: 483.5, min: 550, max: 1330, dir: 1, speed: 15 },
+    { axis: "x", fixed: 784, min: 20, max: 1330, dir: -1, speed: 20 },
+    { axis: "z", fixed: 243.5, min: 30, max: 770, dir: 1, speed: 12 },
+    { axis: "z", fixed: 543.5, min: 30, max: 770, dir: 1, speed: 13 },
+    { axis: "z", fixed: 843.5, min: 30, max: 770, dir: -1, speed: 15 },
   ];
-  // Houses, a second parking lot, and the viewpoint at the top of the hill
+
+  // Residential houses, western parking lot, multi-storey car park, and mountain summit viewpoint
   const tints = [0x6b7299, 0x8a6a7d, 0x5f8088];
-  [44, 62, 80, 98, 124, 142, 160, 178].forEach((x, i) => {
-    for (const z of [225, 281]) {
-      if (z > 260) continue;
-      wd.obstacles.push({ x: x - 6, z, w: 10, d: 9, height: 3.6, kind: "house", color: tints[i % 3] });
-    }
+  [44, 62, 80, 98, 124, 142, 160, 178, 198, 216].forEach((x, i) => {
+    wd.obstacles.push({ x: x - 6, z: 240, w: 10, d: 9, height: 3.6, kind: "house", color: tints[i % 3] });
   });
+  // Rural houses & farmsteads scattered along the valley road (x: 680..1080)
+  [700, 745, 790, 960, 1015, 1065].forEach((x, i) => {
+    wd.obstacles.push({ x, z: 454, w: 12, d: 10, height: 4.0, kind: "house", color: tints[(i + 1) % 3] });
+    if (i % 2 === 0) wd.obstacles.push({ x: x + 6, z: 502, w: 11, d: 9, height: 3.8, kind: "house", color: tints[(i + 2) % 3] });
+  });
+
   wd.lots.push({ x: 40, z: 268, w: 62, d: 30 });
   for (let i = 0; i < 13; i++) {
     const bay = { x: 43 + i * 4.4, z: 278, w: 4, d: 6, open: "north" };
@@ -904,57 +925,61 @@ export function makeRoamWorld() {
   }
   wd.obstacles.push(...garageWalls());
   for (let i = 0; i < 5; i++) if (i % 2 === 0) Object.assign(parked(wd, 144 + i * 4.4, 293, false, 1, CAR_COLORS[i]), { y0: -1, y1: 2 });
-  wd.lots.push({ x: 359, z: 244, w: 20, d: 32 });
-  for (const [x, z, w, d] of [[359, 243.4, 20, 0.6], [359, 276, 20, 0.6], [378.4, 244, 0.6, 32]]) {
+
+  // Mountain summit viewpoint overlook (on flat summit plateau x=465..495)
+  wd.lots.push({ x: 462, z: 356, w: 28, d: 36 });
+  for (const [x, z, w, d] of [[462, 355.4, 28, 0.6], [462, 392, 28, 0.6], [489.4, 356, 0.6, 36]]) {
     wd.obstacles.push({ x, z, w, d, height: 0.9, kind: "rail" });
   }
 
-  const cols = [[35, 105], [115, 185], [195, 265], [275, 345], [355, 425], [435, 505]];
-  const rows = [[25, 95], [105, 175]];
+  const cols = [[47, 133], [147, 233], [247, 333], [347, 433], [447, 533]];
+  const rows = [[39, 123], [137, 223]];
   wd.blockCols = cols;
   wd.blockRows = rows;
-  const heights = [9, 14, 18, 22, 11, 16, 20, 12, 15, 19];
+  const heights = [10, 15, 20, 24, 12, 18, 22, 14, 17, 21];
   let hi = 0;
   cols.forEach(([x0, x1], ci) => {
     rows.forEach(([z0, z1], ri) => {
       if (ci === 1 && ri === 1) return; // central parking lot
       if (ci === 4 && ri === 1) return; // east drift plaza (open tarmac)
-      const bw = (x1 - x0 - 9) / 2; // two towers with a gap
-      const bd = z1 - z0 - 8;
-      building(wd, x0 + 3, z0 + 4, bw, bd, heights[hi++ % heights.length]);
-      building(wd, x1 - 3 - bw, z0 + 4, bw, bd, heights[hi++ % heights.length]);
+      const bw = (x1 - x0 - 10) / 2; // two towers with a gap
+      const bd = z1 - z0 - 10;
+      building(wd, x0 + 3, z0 + 5, bw, bd, heights[hi++ % heights.length]);
+      building(wd, x1 - 3 - bw, z0 + 5, bw, bd, heights[hi++ % heights.length]);
     });
   });
 
   // East Drift Plaza (wide open lot for sliding & donuts)
-  wd.lots.push({ x: 358, z: 108, w: 64, d: 64 });
-  for (let i = 0; i < 6; i++) {
-    const bx = 362 + i * 9.5;
-    wd.bays.push({ x: bx, z: 112, w: 4.0, d: 6.0, open: "south" });
+  wd.lots.push({ x: 451, z: 141, w: 78, d: 78 });
+  for (let i = 0; i < 7; i++) {
+    const bx = 456 + i * 10.5;
+    wd.bays.push({ x: bx, z: 146, w: 4.2, d: 6.2, open: "south" });
   }
-  // South Boulevard industrial warehouses (lightweight single-box landmarks)
+
+  // Rural & industrial landmarks
   for (const [wx, wz, ww, wdLen, wh] of [
-    [40, 322, 48, 24, 8],
-    [220, 318, 56, 28, 10],
-    [320, 320, 50, 26, 9],
-    [442, 220, 56, 40, 12],
-    [442, 280, 56, 44, 10],
+    [60, 340, 52, 26, 8],
+    [160, 560, 60, 32, 10],
+    [280, 620, 58, 30, 9],
+    [560, 300, 56, 36, 11],
+    [940, 330, 46, 28, 7],
+    [1145, 260, 52, 34, 9],
+    [1145, 560, 60, 36, 10],
   ]) {
     building(wd, wx, wz, ww, wdLen, wh);
   }
-  // South highway overlook lot
-  wd.lots.push({ x: 204, z: 375, w: 120, d: 12 });
+  // South highway overlook parking lot
+  wd.lots.push({ x: 620, z: 792, w: 140, d: 18 });
 
-  // Parking lot in the middle-right block.
-  wd.lots.push({ x: 118, z: 108, w: 64, d: 64 });
+  // Central city parking lot (ci=1, ri=1)
+  wd.lots.push({ x: 151, z: 141, w: 78, d: 78 });
   const rowsLot = [
-
-    { z: 112, open: "south", skip: (i) => i % 4 === 2 },
-    { z: 154, open: "north", skip: (i) => i % 5 === 3 },
+    { z: 146, open: "south", skip: (i) => i % 4 === 2 },
+    { z: 204, open: "north", skip: (i) => i % 5 === 3 },
   ];
   rowsLot.forEach((row, ri) => {
-    for (let i = 0; i < 13; i++) {
-      const bay = { x: 121 + i * 4.4, z: row.z, w: 4.0, d: 6.0, open: row.open };
+    for (let i = 0; i < 15; i++) {
+      const bay = { x: 155 + i * 4.6, z: row.z, w: 4.1, d: 6.2, open: row.open };
       wd.bays.push(bay);
       if (!row.skip(i)) {
         parked(wd, bay.x + bay.w / 2, bay.z + bay.d / 2, false, i % 2 ? 1 : -1, CAR_COLORS[(ri * 4 + i) % CAR_COLORS.length]);
@@ -963,7 +988,7 @@ export function makeRoamWorld() {
   });
 
   addBounds(wd);
-  wd.start = { x: 52, z: 97.4, h: Math.PI / 2 };
+  wd.start = { x: 62, z: 126.5, h: Math.PI / 2 };
   return wd;
 }
 
