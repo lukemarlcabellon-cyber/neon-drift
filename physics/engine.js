@@ -120,20 +120,26 @@ export function stepEngine(car, input, spec, gearState, dt) {
   } else if (freeRev) {
     rpmTarget = vIdle + throttle * vSpan;
   } else if (isCvt) {
-    const speed01 = clamp01(Math.abs(car.v) / (spec.gearTopsKmh[5] / 3.6));
+    const v = Math.abs(car.v);
+    const vMax = spec.gearTopsKmh[5] / 3.6;
+    const speed01 = clamp01((v - 1.75) / Math.max(1, vMax - 1.75));
+    const hillAdd = Math.max(0, (car.grade || 0)) * vSpan * 0.7;
     if (throttle > 0.05) {
-      const targetRpm = vIdle + vSpan * (0.28 + 0.68 * Math.pow(throttle, 0.72) + 0.12 * speed01);
-      rpmTarget = Math.max(vIdle + 150, Math.min(vRed - 220, targetRpm));
+      const demand = Math.pow(car.load || 0, 1.5);
+      const flare = clamp01(v / 9);
+      const hold = 0.16 + 0.62 * demand;
+      const creepUp = (0.04 + 0.1 * demand) * speed01;
+      rpmTarget = vIdle + vSpan * (hold * (0.6 + 0.4 * flare) + creepUp) + hillAdd;
       car.coastRpm = 0;
-    } else if (Math.abs(car.v) < 1.8) {
+    } else if (v < 1.8) {
       rpmTarget = vIdle;
       car.coastRpm = 0;
     } else {
       if (!car.coastRpm) {
         car.coastRpm = Math.max(car.rpm, vIdle + vSpan * (0.3 + 0.25 * speed01));
-        car.coastV = Math.abs(car.v);
+        car.coastV = v;
       }
-      const roll = clamp((Math.abs(car.v) - 1.75) / Math.max(1, car.coastV - 1.75), 0, 1.3);
+      const roll = clamp((v - 1.75) / Math.max(1, car.coastV - 1.75), 0, 1.3);
       rpmTarget = Math.min(vIdle + vSpan * 0.85, vIdle + (car.coastRpm - vIdle) * roll);
     }
   } else {
