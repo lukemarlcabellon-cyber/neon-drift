@@ -30,6 +30,12 @@ export const VEHICLES = {
     bodyScale: [1, 1, 1],
     defaultColor: 0x5ef2ff,
     seatRise: 0,
+    interior: {
+      file: "interior_civic.glb",
+      eye: [0.32, 1.02, -0.22],
+      rpmZero: 0.55, rpmSweep: -4.1,
+      speedZero: 0.55, speedSweep: -4.1, speedMaxKmh: 200,
+    },
     model: {
       file: "honda_civic_eg_1993_v2.glb",
       bytes: 425000,
@@ -79,6 +85,12 @@ export const VEHICLES = {
     bodyScale: [1, 1.01, 1.04],
     defaultColor: 0xd0d8e8,
     seatRise: 0,
+    interior: {
+      file: "interior_vios.glb",
+      eye: [0.36, 1.00, -0.12],
+      rpmZero: 0.45, rpmSweep: -3.9,
+      speedZero: 0.45, speedSweep: -4.0, speedMaxKmh: 200,
+    },
     model: {
       file: "toyota_vios_2007_v2.glb",
       bytes: 1850000,
@@ -127,6 +139,12 @@ export const VEHICLES = {
     bodyScale: [1.04, 1.18, 1.08],
     defaultColor: 0x7b859a,
     seatRise: 0.18,
+    interior: {
+      file: "interior_innova.glb",
+      eye: [0.38, 1.57, -0.05],
+      rpmZero: 0.40, rpmSweep: -3.8,
+      speedZero: 0.40, speedSweep: -4.0, speedMaxKmh: 200,
+    },
     model: {
       file: "toyota_innova_2017_v2.glb",
       bytes: 2050000,
@@ -176,6 +194,13 @@ export const VEHICLES = {
     bodyScale: [1.06, 1.24, 1.14],
     defaultColor: 0xe6ecf5,
     seatRise: 0.26,
+    interior: {
+      file: "interior_hilux.glb",
+      eye: [0.42, 1.45, 0.00],
+      rpmZero: 0.40, rpmSweep: -3.8,
+      speedZero: 0.40, speedSweep: -4.0, speedMaxKmh: 200,
+      fuelZero: 0.35, tempZero: 0.05,
+    },
     // Credit: "Toyota Hilux 2007" by David_Holiday (Sketchfab), CC-BY-4.0.
     model: {
       file: "toyota_hilux_2007_v2.glb",

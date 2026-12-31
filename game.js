@@ -1686,9 +1686,10 @@ function updateCamera(dt) {
     const engLive = state === "playing" && car.engineOn !== false && !car.stalled && (car.cranking || 0) <= 0;
     const idleFade = Math.max(0, 1 - Math.abs(car.v) / 3.5);
     const idleVib = engLive ? 0.0011 * idleFade : 0;
-    const ex = look.back ? 0.02 : 0.38;
-    const ey = 1.34 + seatRise() + view.seat / 100 + Math.sin(clockT * 58) * idleVib;
-    const ez = look.back ? -0.35 : -0.28;
+    const glbEye = cockpit.getEye();
+    const ex = look.back ? 0.02 : (glbEye ? glbEye[0] : 0.38);
+    const ey = (glbEye ? glbEye[1] : 1.34 + seatRise()) + view.seat / 100 + Math.sin(clockT * 58) * idleVib;
+    const ez = look.back ? -0.35 : (glbEye ? glbEye[2] : -0.28);
     const gNow = carGround();
     const pitchSlope = world && world.kind === "roam" && !inGarage(renderPose.x, renderPose.z) ? (car.tilt ?? gNow.sx * Math.sin(h)) : gNow.sx * Math.sin(h);
     const rollSlope = gNow.sx * Math.cos(h);
@@ -1953,8 +1954,8 @@ function frame(now) {
   player.interior.visible = !!inCar;
   syncModel(inCar);
   if (inCar) {
-    cockpit.update(car, player.wheelSpin.rotation.z, dt);
-    cockpit.render(renderer, scene);
+    cockpit.update(car, player.wheelSpin.rotation.z, dt, TOD_PRESETS[todIdx].glow > 0);
+    cockpit.render(renderer, scene, camera);
   }
   if (highGfx && roadReflector.mesh.visible && shadowTick % 3 === 1) {
     roadReflector.render(renderer, scene, camera, worldGroup, player);
@@ -2365,6 +2366,7 @@ function paintCar() {
   variantMats[car.vehicleId]?.color.set(col);
   if (glb?.paints) { for (const pm of glb.paints) pm.color.set(col); }
   else glb?.paint?.color.set(col);
+  cockpit?.setPaint?.(col);
 }
 function setPaint(id, col) {
   try { localStorage.setItem(`neondrift_paint_${id}`, col); } catch (e) { /* ignore */ }
@@ -2402,7 +2404,7 @@ const updateLights = makeLights({
   typing: () => /INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName || ""),
 });
 function syncModel(inCar) {
-  player.interior.position.y = seatRise();
+  player.interior.position.y = cockpit.hasGlb() ? 0 : seatRise();
   player.hood.position.y = hoodY + seatRise();
   Object.assign(CAR, glb ? { hw: glb.hw, hl: glb.hl } : BASE_SIZE);
   for (const w of wheelSet) w.visible = !glb;

@@ -2,6 +2,7 @@
 // animated clutch/brake/gas pedals, live mirrors & reverse camera.
 import * as THREE from "./vendor/three.module.min.js";
 import { mergeGeometries } from "./vendor/addons/BufferGeometryUtils.js";
+import { getVehicle } from "./vehicles.js";
 
 function makeLeatherTexture(baseHex = "#b8bcc8", grainR = 172, grainG = 176, grainB = 188) {
   const S = 128;
@@ -171,6 +172,20 @@ const INTERIOR_THEMES = {
 export function makeCockpit(player, M, box, eye) {
   const root = new THREE.Group();
   player.interior.add(root);
+  const procRoot = new THREE.Group();
+  root.add(procRoot);
+  const glbHolder = new THREE.Group();
+  glbHolder.rotation.y = Math.PI; // GLB faces -Z with driver on -X; game faces +Z with driver on +X
+  glbHolder.visible = false;
+  root.add(glbHolder);
+  const origAdd = root.add.bind(root);
+  root.add = (...objs) => {
+    for (const o of objs) {
+      if (o === procRoot || o === glbHolder) origAdd(o);
+      else procRoot.add(o);
+    }
+    return root;
+  };
 
   const leatherTex = makeLeatherTexture();
   const carbonTex = makeCarbonTexture();
@@ -391,6 +406,7 @@ export function makeCockpit(player, M, box, eye) {
   };
   const panel = (map, w, h, x, y, z, frame = 0.028, toneMapped = true) => {
     const g = new THREE.Group();
+    g.userData.dynamic = true;
     g.position.set(x, y, z);
     root.add(g);
     g.lookAt(eye);
@@ -405,20 +421,25 @@ export function makeCockpit(player, M, box, eye) {
     cam.position.set(x, y, z);
     cam.rotation.set(pitch, yaw, 0);
     player.group.add(cam);
-    return { cam, rt };
+    return { cam, rt, homePos: [x, y, z], mesh: null };
   };
 
-  const rear = view(30, 3.4, 0, 1.42, -0.9, 0, -0.06, target(272, 80));
-  const left = view(40, 1.5, 1.14, 1.08, 0.74, -0.22, -0.07, target(160, 106));
-  const right = view(40, 1.5, -1.14, 1.08, 0.74, 0.22, -0.07, target(160, 106));
+  const rear = view(30, 1.6, 0, 1.42, -0.9, 0, -0.06, target(256, 160));
+  const left = view(40, 1.6, 1.14, 1.08, 0.74, -0.22, -0.07, target(256, 160));
+  const right = view(40, 1.6, -1.14, 1.08, 0.74, 0.22, -0.07, target(256, 160));
   const park = view(70, 1.6, 0, 1.0, -2.25, 0, -0.55, target(256, 160));
 
-  box(root, 0.022, 0.11, 0.022, 0.04, 1.575, 0.37, M.interiorTrim, -0.3);
-  panel(rear.rt.texture, 0.26, 0.078, 0.04, 1.50, 0.4, 0.026);
-  box(root, 0.15, 0.03, 0.04, 0.87, 1.09, 0.72, M.interiorTrim);
-  box(root, 0.15, 0.03, 0.04, -0.87, 1.09, 0.72, M.interiorTrim);
-  panel(left.rt.texture, 0.19, 0.125, 0.96, 1.14, 0.72, 0.03);
-  panel(right.rt.texture, 0.19, 0.125, -0.96, 1.14, 0.72, 0.03);
+  const procMirrorGroup = new THREE.Group();
+  procMirrorGroup.userData.dynamic = true;
+  root.add(procMirrorGroup);
+  box(procMirrorGroup, 0.022, 0.11, 0.022, 0.04, 1.575, 0.37, M.interiorTrim, -0.3);
+  rear.mesh = panel(rear.rt.texture, 0.26, 0.078, 0.04, 1.50, 0.4, 0.026);
+  procMirrorGroup.add(rear.mesh.parent);
+  box(procMirrorGroup, 0.15, 0.03, 0.04, 0.87, 1.09, 0.72, M.interiorTrim);
+  box(procMirrorGroup, 0.15, 0.03, 0.04, -0.87, 1.09, 0.72, M.interiorTrim);
+  left.mesh = panel(left.rt.texture, 0.19, 0.125, 0.96, 1.14, 0.72, 0.03);
+  right.mesh = panel(right.rt.texture, 0.19, 0.125, -0.96, 1.14, 0.72, 0.03);
+  procMirrorGroup.add(left.mesh.parent, right.mesh.parent);
 
   // Per-car infotainment screen canvas (redrawn only on car/gear/mode change)
   const info = document.createElement("canvas");
@@ -432,10 +453,10 @@ export function makeCockpit(player, M, box, eye) {
   screen.parent.rotation.set(-0.05, Math.PI + 0.12, 0);
 
   // Batch static interior meshes by material to cut draw calls (~70 -> ~6)
-  root.updateMatrixWorld(true);
+  procRoot.updateMatrixWorld(true);
   const staticGroups = new Map();
   const toRemove = [];
-  const invRoot = root.matrixWorld.clone().invert();
+  const invRoot = procRoot.matrixWorld.clone().invert();
   const collectStatic = (node) => {
     if (node.userData?.dynamic) return;
     if (node.isMesh && !node.material?.map?.isRenderTargetTexture) {
@@ -449,7 +470,7 @@ export function makeCockpit(player, M, box, eye) {
     }
     for (const ch of node.children) collectStatic(ch);
   };
-  collectStatic(root);
+  collectStatic(procRoot);
   for (const { mat, geos } of staticGroups.values()) {
     if (geos.length < 2) continue;
     const merged = mergeGeometries(geos, false);
@@ -459,9 +480,132 @@ export function makeCockpit(player, M, box, eye) {
     batched.receiveShadow = false;
     batched.matrixAutoUpdate = false;
     batched.updateMatrix();
-    root.add(batched);
+    procRoot.add(batched);
     for (const n of toRemove) {
       if (n.material === mat) n.removeFromParent();
+    }
+  }
+
+  // Lazy per-car GLB interior loader & cache
+  const glbCache = new Map();
+  let activeGlb = null, currentPaint = 0xffffff, showRollCage = false;
+  const _qTmp = new THREE.Quaternion(), _eTmp = new THREE.Euler(0, 0, 0, "YXZ");
+  const _axisX = new THREE.Vector3(1, 0, 0), _axisZ = new THREE.Vector3(0, 0, 1);
+  const _frustum = new THREE.Frustum(), _projMat = new THREE.Matrix4(), _boxTmp = new THREE.Box3(), _vecTmp = new THREE.Vector3();
+
+  function setProceduralVisible(vis) {
+    procRoot.visible = vis;
+    procMirrorGroup.visible = vis;
+    for (const ch of player.interior.children) {
+      if (ch !== root) ch.visible = vis;
+    }
+  }
+
+  function applyMirrorCams(entry) {
+    if (!entry) {
+      for (const v of [rear, left, right]) v.cam.position.set(v.homePos[0], v.homePos[1], v.homePos[2]);
+      return;
+    }
+    if (entry.mirrorPos.L) left.cam.position.copy(entry.mirrorPos.L);
+    if (entry.mirrorPos.R) right.cam.position.copy(entry.mirrorPos.R);
+    if (entry.mirrorPos.C) rear.cam.position.copy(entry.mirrorPos.C);
+  }
+
+  function prepareGlbInterior(id, scene) {
+    const spec = getVehicle(id);
+    const nodes = {};
+    const cabinMats = [], needleMats = [];
+    const capMat = new THREE.MeshLambertMaterial({ color: currentPaint });
+    const glassLMat = new THREE.MeshBasicMaterial({ map: left.rt.texture, toneMapped: true });
+    const glassRMat = new THREE.MeshBasicMaterial({ map: right.rt.texture, toneMapped: true });
+    const glassCMat = new THREE.MeshBasicMaterial({ map: rear.rt.texture, toneMapped: true });
+
+    scene.traverse((o) => {
+      if (o.name) nodes[o.name] = o;
+      if (!o.isMesh) return;
+      o.castShadow = false;
+      o.receiveShadow = false;
+      const n = o.name || "";
+      if (n === "MIRROR_CAP_L" || n === "MIRROR_CAP_R") { o.material = capMat; return; }
+      if (n === "MIRROR_GLASS_L") { o.material = glassLMat; return; }
+      if (n === "MIRROR_GLASS_R") { o.material = glassRMat; return; }
+      if (n === "MIRROR_GLASS_C") { o.material = glassCMat; return; }
+      const srcMap = o.material?.map || null;
+      if (srcMap) srcMap.colorSpace = THREE.SRGBColorSpace;
+      const isNeedle = n.startsWith("NEEDLE_");
+      const mat = new THREE.MeshLambertMaterial({
+        map: srcMap,
+        color: 0xffffff,
+        side: THREE.DoubleSide,
+        emissiveMap: srcMap,
+        emissive: new THREE.Color(0xffffff),
+        emissiveIntensity: isNeedle ? 0.8 : 0.15,
+      });
+      o.material = mat;
+      if (isNeedle) needleMats.push(mat);
+      else cabinMats.push(mat);
+    });
+
+    for (const k of ["STEER", "NEEDLE_RPM", "NEEDLE_SPEED", "NEEDLE_FUEL", "NEEDLE_TEMP", "PEDAL_GAS", "PEDAL_BRAKE", "PEDAL_CLUTCH", "SHIFTER"]) {
+      if (nodes[k]) nodes[k].userData.baseQuat = nodes[k].quaternion.clone();
+    }
+    if (nodes.ROLL_CAGE) nodes.ROLL_CAGE.visible = showRollCage;
+
+    // Compute mirror glass positions in car space (after rotation.y = PI)
+    glbHolder.add(scene);
+    glbHolder.updateMatrixWorld(true);
+    const mirrorPos = {};
+    for (const [key, nodeName] of [["L", "MIRROR_GLASS_L"], ["R", "MIRROR_GLASS_R"], ["C", "MIRROR_GLASS_C"]]) {
+      const m = nodes[nodeName];
+      if (!m) continue;
+      _boxTmp.setFromObject(m);
+      _boxTmp.getCenter(_vecTmp);
+      player.group.worldToLocal(_vecTmp);
+      mirrorPos[key] = _vecTmp.clone();
+    }
+    glbHolder.remove(scene);
+
+    return { id, spec: spec.interior, scene, nodes, cabinMats, needleMats, capMat, glassL: nodes.MIRROR_GLASS_L, glassR: nodes.MIRROR_GLASS_R, glassC: nodes.MIRROR_GLASS_C, mirrorPos };
+  }
+
+  function loadGlbInterior(id) {
+    const cfg = getVehicle(id).interior;
+    if (!cfg) return;
+    if (glbCache.has(id)) {
+      const entry = glbCache.get(id);
+      if (entry && entry.scene && activeId === id) activateGlb(entry);
+      return;
+    }
+    glbCache.set(id, { loading: true });
+    const url = new URL(`./models/${cfg.file}`, import.meta.url).href;
+    import("./vendor/addons/GLTFLoader.js")
+      .then(({ GLTFLoader }) => new GLTFLoader().loadAsync(url))
+      .then((gltf) => {
+        const entry = prepareGlbInterior(id, gltf.scene);
+        glbCache.set(id, entry);
+        if (activeId === id) activateGlb(entry);
+      })
+      .catch((err) => {
+        console.warn("Interior GLB fallback to procedural:", cfg.file, err);
+        glbCache.set(id, null);
+        if (activeId === id) activateGlb(null);
+      });
+  }
+
+  function activateGlb(entry) {
+    if (activeGlb && activeGlb.scene.parent === glbHolder) glbHolder.remove(activeGlb.scene);
+    activeGlb = entry;
+    if (entry && entry.scene) {
+      entry.capMat.color.set(currentPaint);
+      if (entry.nodes.ROLL_CAGE) entry.nodes.ROLL_CAGE.visible = showRollCage;
+      glbHolder.add(entry.scene);
+      glbHolder.visible = true;
+      setProceduralVisible(false);
+      applyMirrorCams(entry);
+    } else {
+      glbHolder.visible = false;
+      setProceduralVisible(true);
+      applyMirrorCams(null);
     }
   }
 
@@ -498,6 +642,8 @@ export function makeCockpit(player, M, box, eye) {
     const pp = th.parkPos || [0, 1.0, -2.28];
     park.cam.position.set(pp[0], pp[1], pp[2]);
     shown = ""; // force infotainment redraw
+    activateGlb(null);
+    loadGlbInterior(key);
   }
 
   function drawInfo(gear, trans) {
@@ -616,13 +762,70 @@ export function makeCockpit(player, M, box, eye) {
 
   return {
     setVehicle(id) { applyTheme(id); },
+    setPaint(col) {
+      currentPaint = col;
+      if (activeGlb?.capMat) activeGlb.capMat.color.set(col);
+    },
+    setRollCage(on) {
+      showRollCage = !!on;
+      if (activeGlb?.nodes?.ROLL_CAGE) activeGlb.nodes.ROLL_CAGE.visible = showRollCage;
+    },
+    hasGlb() { return !!(activeGlb && activeGlb.scene); },
+    getEye() { return activeGlb?.spec?.eye || null; },
     setHighGfx(on) {
       highQuality = on;
       footLight.visible = on;
       cabinLight.intensity = on ? 1.95 : 1.45;
     },
-    update(car, steerAngle, dt = 1 / 60) {
+    update(car, steerAngle, dt = 1 / 60, isNight = false) {
       if (car.vehicleId && car.vehicleId !== activeId) applyTheme(car.vehicleId);
+      if (activeGlb) {
+        const { nodes, spec, cabinMats } = activeGlb;
+        const em = isNight ? 0.28 : 0.15;
+        for (const m of cabinMats) if (m.emissiveIntensity !== em) m.emissiveIntensity = em;
+        if (nodes.STEER && nodes.STEER.userData.baseQuat) {
+          _qTmp.setFromAxisAngle(_axisZ, -steerAngle);
+          nodes.STEER.quaternion.copy(nodes.STEER.userData.baseQuat).multiply(_qTmp);
+        }
+        const vSpec = getVehicle(car.vehicleId);
+        const rpmNorm = Math.max(0, Math.min(1, (car.rpm || 0) / (vSpec.dialMax || 8000)));
+        if (nodes.NEEDLE_RPM?.userData.baseQuat) {
+          _qTmp.setFromAxisAngle(_axisZ, spec.rpmZero + rpmNorm * spec.rpmSweep);
+          nodes.NEEDLE_RPM.quaternion.copy(nodes.NEEDLE_RPM.userData.baseQuat).multiply(_qTmp);
+        }
+        const spdNorm = Math.max(0, Math.min(1, Math.abs(car.speedKmh || 0) / (spec.speedMaxKmh || 200)));
+        if (nodes.NEEDLE_SPEED?.userData.baseQuat) {
+          _qTmp.setFromAxisAngle(_axisZ, spec.speedZero + spdNorm * spec.speedSweep);
+          nodes.NEEDLE_SPEED.quaternion.copy(nodes.NEEDLE_SPEED.userData.baseQuat).multiply(_qTmp);
+        }
+        if (nodes.NEEDLE_FUEL?.userData.baseQuat) {
+          _qTmp.setFromAxisAngle(_axisZ, spec.fuelZero ?? 0.3);
+          nodes.NEEDLE_FUEL.quaternion.copy(nodes.NEEDLE_FUEL.userData.baseQuat).multiply(_qTmp);
+        }
+        if (nodes.NEEDLE_TEMP?.userData.baseQuat) {
+          _qTmp.setFromAxisAngle(_axisZ, spec.tempZero ?? 0);
+          nodes.NEEDLE_TEMP.quaternion.copy(nodes.NEEDLE_TEMP.userData.baseQuat).multiply(_qTmp);
+        }
+        if (nodes.PEDAL_GAS?.userData.baseQuat) {
+          _qTmp.setFromAxisAngle(_axisX, -(car.gas || 0) * 0.25);
+          nodes.PEDAL_GAS.quaternion.copy(nodes.PEDAL_GAS.userData.baseQuat).multiply(_qTmp);
+        }
+        if (nodes.PEDAL_BRAKE?.userData.baseQuat) {
+          _qTmp.setFromAxisAngle(_axisX, -(car.brakeAmt || 0) * 0.25);
+          nodes.PEDAL_BRAKE.quaternion.copy(nodes.PEDAL_BRAKE.userData.baseQuat).multiply(_qTmp);
+        }
+        if (nodes.PEDAL_CLUTCH?.userData.baseQuat) {
+          nodes.PEDAL_CLUTCH.quaternion.copy(nodes.PEDAL_CLUTCH.userData.baseQuat).multiply(_qTmp.setFromAxisAngle(_axisX, -(car.clutch || 0) * 0.28));
+        }
+        if (nodes.SHIFTER?.userData.baseQuat) {
+          const sx = car.gear === "R" ? -0.14 : car.gear === "N" ? 0 : car.gear === "D" ? ((car.gearIdx || 1) % 2 === 1 ? 0.14 : -0.14) : 0.16;
+          const sz = car.gear === "D" ? (car.gearIdx <= 2 ? -0.12 : car.gearIdx >= 5 ? 0.12 : 0) : car.gear === "R" ? 0.12 : 0;
+          _eTmp.set(sx, 0, sz, "YXZ");
+          _qTmp.setFromEuler(_eTmp);
+          nodes.SHIFTER.quaternion.copy(nodes.SHIFTER.userData.baseQuat).multiply(_qTmp);
+        }
+        return;
+      }
       const targetAngle = LEVER[car.gear] ?? -0.45;
       lever.rotation.x += (targetAngle - lever.rotation.x) * (1 - Math.exp(-dt * 16));
       const th = INTERIOR_THEMES[activeId] || INTERIOR_THEMES.civic;
@@ -636,16 +839,28 @@ export function makeCockpit(player, M, box, eye) {
       brakePedal.rotation.x = -car.brakeAmt * 0.4;
       drawInfo(car.gear, car.trans || (car.auto ? "auto" : "manual"));
     },
-    render(renderer, scene) {
+    render(renderer, scene, mainCam) {
       if (!root.visible) return;
       turn++;
-      const inRev = shown.includes(":R:");
+      const inRev = shown.includes(":R:") || (activeGlb && false);
       const forceRev = inRev && !park._wasRev;
       park._wasRev = inRev;
       const step = highQuality ? (inRev ? 2 : 3) : (inRev ? 4 : 8);
       if (!forceRev && turn % step !== 0) return;
       const pool = inRev ? revMirrors : mirrors;
       const list = forceRev ? [park] : [pool[Math.floor(turn / step) % pool.length]];
+      if (mainCam && !forceRev) {
+        _projMat.multiplyMatrices(mainCam.projectionMatrix, mainCam.matrixWorldInverse);
+        _frustum.setFromProjectionMatrix(_projMat);
+        const v = list[0];
+        const mObj = activeGlb
+          ? (v === left ? activeGlb.glassL : v === right ? activeGlb.glassR : activeGlb.glassC)
+          : v.mesh;
+        if (mObj) {
+          _boxTmp.setFromObject(mObj);
+          if (!_boxTmp.isEmpty() && !_frustum.intersectsBox(_boxTmp)) return;
+        }
+      }
       const prevShadow = renderer.shadowMap.autoUpdate;
       renderer.shadowMap.autoUpdate = false;
       player.interior.visible = false;
