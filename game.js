@@ -3057,7 +3057,8 @@ function syncModel(inCar) {
   glb.body.visible = !inCar;
   if (glb.interior) glb.interior.visible = false; // keep GLB interior hidden outside first-person
   for (const w of glb.parts) {
-    w.roll.rotation.x = (player.wheelAngle * 0.33) / w.r;
+    w.pivot.rotation.order = "YXZ";
+    w.pivot.rotation.x = (player.wheelAngle * 0.33) / w.r;
     w.pivot.rotation.y = w.front ? -car.steer : 0;
     w.pivot.position.y = w.y - droop;
     w.pivot.visible = !inCar;

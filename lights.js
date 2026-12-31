@@ -81,10 +81,10 @@ export function makeLights({ player, night, typing }) {
     for (const m of [player.indLeftMat, player.indRightMat]) m.visible = !glb || m.color.r > 0.5;
     if (glb) {
       glb.head.visible = main !== "off";
-      glb.head.color.setRGB(1, 0.96, 0.86).multiplyScalar({ park: 0.35, low: 0.95, high: 1.8 }[main] || 0);
+      glb.head.color.set("#fff2cc").multiplyScalar({ park: 0.35, low: 0.95, high: 1.75 }[main] || 0);
       if (glb.tail) {
         glb.tail.visible = tailLit;
-        glb.tail.color.setRGB(1, 0.08, 0.06).multiplyScalar(braking ? 1.5 : 0.65);
+        glb.tail.color.set("#ff1a1a").multiplyScalar(braking ? 1.45 : 0.38);
       }
     }
   };
