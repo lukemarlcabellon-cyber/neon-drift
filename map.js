@@ -368,7 +368,7 @@ function addWindGuardrails(wd) {
     if (x >= WIND_AVENUE_GAP[0] && x <= WIND_AVENUE_GAP[1]) continue;
     const x2 = Math.min(WIND.x1, x + step);
     const z1 = windZ(x), z2 = windZ(x2);
-    const dx = x2 - x, dz = z2 - z1, len = Math.hypot(dx, dz), ang = Math.atan2(-dz, dx);
+    const dx = x2 - x, dz = z2 - z1, len = Math.hypot(dx, dz), ang = Math.atan2(dz, dx);
     const nx = -dz / len, nz = dx / len;
     const mx = (x + x2) * 0.5, mz = (z1 + z2) * 0.5;
     for (const s of [-1, 1]) {
@@ -405,6 +405,8 @@ export function makeRoamWorld() {
   ];
   for (const [c, len] of vSpecs) wd.roads.push({ x: c - HR, z: 20, w: HR * 2, d: len, dir: "v" });
   wd.roads.push({ x: 0, z: 254, w: 245, d: 12, dir: "h" });
+  wd.roads.push({ x: 245, z: WIND.z - WIND.hw, w: 24, d: WIND.hw * 2, dir: "h" }); // connects x=240 avenue to WIND start
+  wd.roads.push({ x: 618, z: WIND.z - WIND.hw, w: 225, d: WIND.hw * 2, dir: "h" }); // connects WIND east end to x=840 avenue
   wd.roads.push({ x: 540, z: 480 - HR, w: 800, d: HR * 2, dir: "h" });
   wd.roads.push({ x: 0, z: 780 - HW, w: 1360, d: HW * 2, dir: "h" });
 
