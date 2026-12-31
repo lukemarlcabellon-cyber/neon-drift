@@ -232,9 +232,37 @@ export function makeCockpit(player, M, box, eye) {
   footLight.position.set(0.28, 0.68, 0.52);
   root.add(footLight);
 
-  // Overhead dome lamp fixture
+  // Overhead dome lamp fixture & windshield header + sun visors
   box(root, 0.14, 0.015, 0.09, 0, 1.635, -0.05, M.interiorTrim);
   box(root, 0.09, 0.008, 0.05, 0, 1.625, -0.05, stitchMat);
+  box(root, 1.56, 0.055, 0.09, 0, 1.635, 0.25, M.interior);
+  box(root, 0.36, 0.018, 0.11, 0.38, 1.59, 0.21, seatBolster, 0.22);
+  box(root, 0.36, 0.018, 0.11, -0.38, 1.59, 0.21, seatBolster, 0.22);
+
+  // Slanted windshield A-pillars
+  for (const s of [1, -1]) {
+    box(root, 0.065, 0.68, 0.075, s * 0.785, 1.37, 0.455, M.interior, -0.66);
+  }
+
+  // Hilux passenger A-pillar grab handle
+  const hiluxGrab = new THREE.Group();
+  hiluxGrab.userData.dynamic = true;
+  root.add(hiluxGrab);
+  box(hiluxGrab, 0.026, 0.24, 0.026, -0.715, 1.35, 0.43, pillarMat, -0.66);
+  box(hiluxGrab, 0.024, 0.024, 0.065, -0.745, 1.43, 0.39, M.interiorTrim);
+  box(hiluxGrab, 0.024, 0.024, 0.065, -0.745, 1.27, 0.50, M.interiorTrim);
+
+  // Sculpted instrument binnacle hood, steering column & signal/wiper stalks
+  box(root, 0.38, 0.028, 0.16, 0.38, 1.155, 0.57, M.interior);
+  box(root, 0.028, 0.13, 0.15, 0.56, 1.09, 0.57, M.interior);
+  box(root, 0.028, 0.13, 0.15, 0.20, 1.09, 0.57, M.interior);
+  box(root, 0.085, 0.075, 0.18, 0.38, 0.99, 0.48, M.interiorTrim, -0.22);
+  box(root, 0.13, 0.014, 0.014, 0.49, 1.01, 0.42, M.hub); // turn signal stalk
+  box(root, 0.13, 0.014, 0.014, 0.27, 1.01, 0.42, M.hub); // wiper stalk
+
+  // Passenger glovebox lid & handle
+  box(root, 0.44, 0.18, 0.022, -0.49, 0.84, 0.585, M.interiorTrim);
+  box(root, 0.09, 0.022, 0.016, -0.34, 0.89, 0.572, pillarMat);
 
   // Floor, carpet mats, firewall
   box(root, 1.78, 0.04, 2.25, 0, 0.4, -0.125, M.interior);
@@ -323,9 +351,14 @@ export function makeCockpit(player, M, box, eye) {
   box(sliderGroup, 0.09, 0.014, 0.012, -0.11, 0.825, 0.53, new THREE.MeshBasicMaterial({ color: 0xef4444 }));
   box(sliderGroup, 0.18, 0.012, 0.012, -0.14, 0.86, 0.53, M.hub);
 
-  // Center console & illuminated gear selector
+  // Center console, cupholders & illuminated gear selector
   box(root, 0.25, 0.29, 0.98, 0, 0.57, 0.12, M.interiorTrim);
   box(root, 0.21, 0.014, 0.38, 0, 0.718, 0.22, M.interior);
+  for (const cz of [-0.04, -0.15]) {
+    const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.034, 0.012, 14), M.hub);
+    cup.position.set(0, 0.719, cz);
+    root.add(cup);
+  }
   box(root, 0.008, 0.008, 0.92, 0.122, 0.716, 0.12, stitchMat);
   box(root, 0.008, 0.008, 0.92, -0.122, 0.716, 0.12, stitchMat);
 
@@ -477,6 +510,7 @@ export function makeCockpit(player, M, box, eye) {
     sliderGroup.visible = th.sliderAC;
     leftPillar.visible = key === "innova" || key === "hilux";
     rightPillar.visible = key === "innova" || key === "hilux";
+    hiluxGrab.visible = key === "hilux";
     const pp = th.parkPos || [0, 1.0, -2.28];
     park.cam.position.set(pp[0], pp[1], pp[2]);
     shown = ""; // force infotainment redraw
