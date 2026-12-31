@@ -154,6 +154,7 @@ export function restartEngine(car, clutchPressed = false) {
 // Direct gear selection for H-pattern / number keys (R, N, 1..6)
 export function selectHPattern(car, slot, clutchPressed) {
   const isClutchMode = car.trans === "clutch";
+  if (car.gear === "P" && !car.brakePedal) return { ok: false, reason: "brake" };
   if (isClutchMode && !clutchPressed && car.clutch < 0.55) {
     car.grindEvent = 0.35;
     return { ok: false, reason: "grind" };
@@ -204,6 +205,7 @@ export function setGear(car, g) {
   if (!car.baseTrans) car.baseTrans = (car.trans === "cvt" || car.trans === "clutch") ? car.trans : "auto";
   const curSlot = car.gear === "D" && car.trans === "manual" ? "M" : car.gear;
   if (g === curSlot) return true;
+  if (car.gear === "P" && !car.brakePedal) return false; // shift lock: hold the brake to leave P
   if ((g === "P" || g === "R") && Math.abs(car.v) > ALMOST_STOP) return false;
   if (g === "M") {
     if (car.baseTrans === "clutch") return false;
@@ -299,6 +301,7 @@ export function torqueCurve(rpm, vehicleId = "civic") {
 
 // ---------- Physics step ----------
 export function stepCar(car, input, dt) {
+  car.brakePedal = !!input.down; // read by the Park shift lock
   if (car.air) { // no grip in the air: the car keeps its speed and direction
     car.x += Math.sin(car.h) * car.v * dt;
     car.z += Math.cos(car.h) * car.v * dt;

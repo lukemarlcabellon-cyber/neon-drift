@@ -2777,10 +2777,10 @@ window.addEventListener("keydown", (e) => {
     syncUi();
   }
   else if (car.trans !== "clutch") {
-    if (matchActionKey(keys, "gearP", k)) { setGear(car, "P"); syncUi(); }
-    else if (matchActionKey(keys, "gearR", k)) { setGear(car, "R"); syncUi(); }
-    else if (matchActionKey(keys, "gearN", k)) { setGear(car, "N"); syncUi(); }
-    else if (matchActionKey(keys, "gearD", k)) { setGear(car, "D"); syncUi(); }
+    if (matchActionKey(keys, "gearP", k)) { trySelectGear("P"); }
+    else if (matchActionKey(keys, "gearR", k)) { trySelectGear("R"); }
+    else if (matchActionKey(keys, "gearN", k)) { trySelectGear("N"); }
+    else if (matchActionKey(keys, "gearD", k)) { trySelectGear("D"); }
   }
 });
 
