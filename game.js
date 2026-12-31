@@ -715,7 +715,7 @@ function drawGauges(g, d) {
     accent: "#5ef2ff", fmt: (v) => String(v),
   });
   const vSpec = getVehicle(d.vehicleId);
-  const shiftOn = d.rpm >= (vSpec.vtec ? 5800 : vSpec.redline - 300);
+  const shiftOn = d.rpm >= (vSpec.vtec ? vSpec.redline - 500 : vSpec.redline - 300);
   drawDial(g, {
     cx: 392, cy: 114, r: 86, max: vSpec.dialMax, major: 1000, minor: 500,
     value: d.rpm, digital: String(Math.round(d.rpm / 10) * 10), unit: vSpec.fuel === "diesel" ? "rpm · DSL" : "rpm",
@@ -2582,7 +2582,7 @@ function updateCamera(dt) {
   const sx = Math.sin(clockT * 83) * imp, sy = Math.cos(clockT * 97) * imp * 0.7;
 
   if (camMode === "fp") {
-    const targetFov = (camera.aspect < 1 ? 72 : 64) + view.fov;
+    const targetFov = (camera.aspect < 1 ? 66 : 62) + view.fov;
     if (camera.fov !== targetFov) { camera.fov = targetFov; camera.updateProjectionMatrix(); }
     camera.up.set(0, 1, 0);
     if (look.id === null) { // ease back to the road after a drag
@@ -2642,14 +2642,19 @@ function updateCamera(dt) {
   clampChase(_target, _desired);
   _desired.y = Math.max(_desired.y, heightAt(_desired.x) + 0.5);
   if (world.kind === "roam" && inGarage(renderPose.x, renderPose.z) && gy < 2 * G.h - 0.5) _desired.y = Math.min(_desired.y, gy + 2.7);
-  const k = snapCam ? 1 : 1 - Math.exp(-(chasePointers.size ? 14 : 9) * dt);
-  camera.position.lerp(_desired, k);
+  // Lock chase distance to _desired (no speed-dependent lerp lag / mobile jitter)
+  if (snapCam || chasePointers.size === 0) {
+    camera.position.copy(_desired);
+  } else {
+    const k = 1 - Math.exp(-18 * dt);
+    camera.position.lerp(_desired, k);
+  }
   if (imp > 0) {
     camera.position.x += sx;
     camera.position.y += sy;
   }
-  const fwdLook = Math.max(0, Math.cos(orbit.yaw)) * 2.4;
-  _tmp.set(wp.x + fx * fwdLook, gy + (camera.aspect < 1 ? 0.2 : 1.1), wp.z + fz * fwdLook);
+  const fwdLook = Math.max(0, Math.cos(orbit.yaw)) * 1.4;
+  _tmp.set(wp.x + fx * fwdLook, gy + (camera.aspect < 1 ? 0.75 : 1.05), wp.z + fz * fwdLook);
   camera.lookAt(_tmp);
   snapCam = false;
 }

@@ -356,7 +356,7 @@ export function stepCar(car, input, dt) {
   if (input.hand) { brake = 0; if (!neutral && !park) throttle = 0; }
 
   // Pedals build up gradually and release quickly, so a short tap is gentle.
-  car.gas = moveToward(car.gas, throttle, (throttle ? (freeRev ? 8 : 1.8) : 6) * dt);
+  car.gas = moveToward(car.gas, throttle, (throttle ? (freeRev ? 8 : 3.6) : 6) * dt);
   car.brakeAmt = moveToward(car.brakeAmt, brake, (brake ? 3 : 8) * dt);
   throttle = (input.hand && !neutral && !park) || (brake && !neutral) ? 0 : car.gas;
 
@@ -570,12 +570,13 @@ export function stepCar(car, input, dt) {
   if (!engineDead && throttle > 0 && top > 0 && ratio < 0.999 && !hold && engage > 0.02) {
     const base = (fwd ? 8 : 4.2) * spec.power;
     const boost = car.launchRun ? 1.15 : 1;
-    a = (fwd ? 1 : -1) * Math.pow(throttle, 0.6) * base * boost * engage * torqueCurve(car.rpm, car.vehicleId) * (1 - 0.5 * ratio * ratio * ratio);
+    const thrCurve = Math.min(1, 0.22 + 0.78 * Math.pow(throttle, 0.52));
+    a = (fwd ? 1 : -1) * thrCurve * base * boost * engage * torqueCurve(car.rpm, car.vehicleId) * (1 - 0.5 * ratio * ratio * ratio);
     if (fwd && isCvt) {
       a *= clamp(0.32 + ((car.cvtRatio || 2.6) - 0.58) * 0.15, 0.34, 0.68) * (1 - 0.35 * ratio);
     } else if (fwd) {
       a *= spec.torqueMult[car.gearIdx - 1];
-      if (car.gearIdx > 2) a *= car.launchRun ? 1 : 0.5 + 0.5 * clamp01((car.rpm - vIdle) / (vSpan * 0.48));
+      if (car.gearIdx > 2) a *= car.launchRun ? 1 : 0.72 + 0.28 * clamp01((car.rpm - vIdle) / (vSpan * 0.45));
     }
   }
   if (car.shiftBlip > 0 && !car.launchRun && !isCvt) a *= 0.6; // crisp shift torque dip
