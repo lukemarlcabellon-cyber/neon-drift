@@ -42,20 +42,40 @@ export function loadCar(id, player, onProgress) {
 }
 
 function mergeByMaterial(root) {
+  root.updateMatrixWorld(true);
   const groups = new Map(), inv = root.matrixWorld.clone().invert();
   root.traverse((o) => {
-    if (!o.isMesh) return;
-    const key = o.material.uuid + Object.keys(o.geometry.attributes).sort() + !!o.geometry.index + (o.matrixWorld.determinant() < 0);
+    if (!o.isMesh || Array.isArray(o.material)) return;
+    const key = o.material.uuid + "|" + Object.keys(o.geometry.attributes).sort().join(",");
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(o);
   });
   for (const meshes of groups.values()) {
-    if (meshes.length < 2 || meshes[0].matrixWorld.determinant() < 0) continue;
-    const geos = meshes.map((o) => o.geometry.clone().applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld)));
-    const merged = mergeGeometries(geos);
+    if (meshes.length < 2) continue;
+    const geos = meshes.map((o) => {
+      const m = new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld);
+      const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
+      g.applyMatrix4(m);
+      if (m.determinant() < 0) {
+        for (const a of Object.values(g.attributes)) {
+          for (let i = 0; i + 2 < a.count; i += 3) {
+            for (let k = 0; k < a.itemSize; k++) {
+              const tmp = a.array[(i + 1) * a.itemSize + k];
+              a.array[(i + 1) * a.itemSize + k] = a.array[(i + 2) * a.itemSize + k];
+              a.array[(i + 2) * a.itemSize + k] = tmp;
+            }
+          }
+        }
+      }
+      return g;
+    });
+    const merged = mergeGeometries(geos, false);
     if (!merged) continue;
+    merged.computeBoundingSphere();
     const mesh = new THREE.Mesh(merged, meshes[0].material);
     mesh.castShadow = !meshes[0].material.transparent;
+    mesh.matrixAutoUpdate = false;
+    mesh.updateMatrix();
     for (const o of meshes) o.removeFromParent();
     root.add(mesh);
   }
@@ -65,9 +85,11 @@ function maskPaintTexture(mat) {
   // White mask preserving original alpha cut-outs (e.g. Civic rear plate & taillight trim).
   if (!mat?.map?.image || typeof document === "undefined") return;
   const img = mat.map.image, cv = document.createElement("canvas");
-  cv.width = img.width; cv.height = img.height;
+  const scale = Math.min(1, 1024 / Math.max(img.width || 1, img.height || 1));
+  cv.width = Math.max(1, Math.round(img.width * scale));
+  cv.height = Math.max(1, Math.round(img.height * scale));
   const x = cv.getContext("2d");
-  x.drawImage(img, 0, 0);
+  x.drawImage(img, 0, 0, cv.width, cv.height);
   x.globalCompositeOperation = "source-in";
   x.fillStyle = "#fff";
   x.fillRect(0, 0, cv.width, cv.height);
@@ -160,6 +182,11 @@ export function prepare(src, cfg) {
   body.add(src);
   body.updateMatrixWorld(true);
   mergeByMaterial(src);
+  for (const p of list) {
+    mergeByMaterial(p.pivot);
+    p.pivot.traverse((o) => { if (o.isMesh) { o.matrixAutoUpdate = false; o.updateMatrix(); } });
+  }
+  src.traverse((o) => { if (o.isMesh) { o.matrixAutoUpdate = false; o.updateMatrix(); } });
   body.updateMatrixWorld(true);
 
   return {
