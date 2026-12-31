@@ -197,13 +197,13 @@ function makeAsphaltTextures() {
     for (let x = 0; x < S; x++) {
       const ux = (x / S) * Math.PI * 2, i = (y * S + x) * 4;
       const wave = 0.5 + 0.22 * Math.sin(ux * 2 + 0.4) * Math.cos(uy * 2 - 0.7) + 0.16 * Math.sin(ux * 3 - uy * 2 + 1.3) + 0.12 * Math.cos(ux + uy * 3 - 0.5);
-      const grain = (rng() - 0.5) * 26, speck = rng() > 0.93 ? 16 : rng() < 0.06 ? -10 : 0;
-      const damp = wave > 0.62 ? (wave - 0.62) / 0.38 : 0;
-      const base = Math.max(10, Math.min(54, Math.round(23 + grain * 0.45 + speck * 0.5 - damp * 7)));
-      dImg.data[i] = base; dImg.data[i + 1] = base; dImg.data[i + 2] = Math.min(68, base + 7); dImg.data[i + 3] = 255;
-      const bVal = Math.max(0, Math.min(255, Math.round((128 + grain * 2.4 + speck * 2) * (1 - damp * 0.65) + damp * 118)));
+      const grain = (rng() - 0.5) * 18, speck = rng() > 0.93 ? 12 : rng() < 0.06 ? -8 : 0;
+      const damp = wave > 0.68 ? (wave - 0.68) / 0.32 : 0;
+      const base = Math.max(14, Math.min(54, Math.round(25 + grain * 0.4 + speck * 0.4)));
+      dImg.data[i] = base; dImg.data[i + 1] = base; dImg.data[i + 2] = Math.min(68, base + 6); dImg.data[i + 3] = 255;
+      const bVal = Math.max(0, Math.min(255, Math.round(128 + grain * 2.0 + speck * 1.6)));
       bImg.data[i] = bImg.data[i + 1] = bImg.data[i + 2] = bVal; bImg.data[i + 3] = 255;
-      const rVal = Math.max(32, Math.min(238, Math.round(205 - damp * 155 + grain * 0.5)));
+      const rVal = Math.max(110, Math.min(238, Math.round(200 - damp * 55 + grain * 0.5)));
       rImg.data[i] = rImg.data[i + 1] = rImg.data[i + 2] = rVal; rImg.data[i + 3] = 255;
     }
   }
@@ -372,6 +372,7 @@ function addWindGuardrails(wd) {
     const nx = -dz / len, nz = dx / len;
     const mx = (x + x2) * 0.5, mz = (z1 + z2) * 0.5;
     for (const s of [-1, 1]) {
+      if (s === -1 && x >= 486 && x <= 516) continue; // open entrance to Summit Viewpoint
       const gx = mx + nx * s * WIND.hw, gz = mz + nz * s * WIND.hw;
       wd.obstacles.push({ x: gx - len / 2, z: gz - 0.15, w: len, d: 0.3, height: 0.85, kind: "barrier", angle: ang, _visualSkip: true });
     }
@@ -450,8 +451,8 @@ export function makeRoamWorld() {
   wd.obstacles.push(...garageWalls());
   for (let i = 0; i < 5; i++) if (i % 2 === 0) Object.assign(parked(wd, 144 + i * 4.4, 293, false, 1, CAR_COLORS[i]), { y0: -1, y1: 2 });
 
-  wd.lots.push({ x: 462, z: 356, w: 28, d: 36 });
-  for (const [x, z, w, d] of [[462, 355.4, 28, 0.6], [462, 392, 28, 0.6], [489.4, 356, 0.6, 36]]) {
+  wd.lots.push({ x: 486, z: 338, w: 30, d: 35 });
+  for (const [x, z, w, d] of [[486, 337.4, 30, 0.6], [485.4, 338, 0.6, 35], [516, 338, 0.6, 35]]) {
     wd.obstacles.push({ x, z, w, d, height: 0.9, kind: "rail", angle: 0 });
   }
 
@@ -864,10 +865,11 @@ function addDistrictScenery(g, wd, mats) {
   const std = (color) => new THREE.MeshStandardMaterial({ color, roughness: 0.85, side: THREE.DoubleSide });
   const basic = (color) => new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide });
   const add = (geo, mat, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); g.add(m); return m; };
-  const ribbon = (a, b, mat, x0 = WIND.x0, x1 = WIND.x1, step = 2, skipGap = false) => {
+  const ribbon = (a, b, mat, x0 = WIND.x0, x1 = WIND.x1, step = 2, skipGap = false, skipView = false) => {
     const verts = [];
     for (let x = x0; x < x1; x += step) {
       if (skipGap && x >= WIND_AVENUE_GAP[0] && x <= WIND_AVENUE_GAP[1]) continue;
+      if (skipView && x >= 486 && x <= 516) continue;
       const end = step > 2 ? x + 2 : Math.min(x1, x + 2);
       for (const [px, [off, y]] of [[x, a], [end, a], [end, b], [x, a], [end, b], [x, b]]) {
         verts.push(px + ox, heightAt(px + ox) + y, windZ(px) + off + oz);
@@ -894,10 +896,11 @@ function addDistrictScenery(g, wd, mats) {
   ribbon([-0.09, 0.045], [0.09, 0.045], white, WIND.x0, WIND.x1, 4);
   const postPts = [];
   for (const s of [-1, 1]) {
-    ribbon([s * (WIND.hw - 0.35), 0.045], [s * (WIND.hw - 0.15), 0.045], cyan, WIND.x0, WIND.x1, 2, true);
-    ribbon([s * WIND.hw, 0.45], [s * WIND.hw, 0.8], railMat, WIND.x0 + 6, WIND.x1, 2, true);
+    ribbon([s * (WIND.hw - 0.35), 0.045], [s * (WIND.hw - 0.15), 0.045], cyan, WIND.x0, WIND.x1, 2, true, s === -1);
+    ribbon([s * WIND.hw, 0.45], [s * WIND.hw, 0.8], railMat, WIND.x0 + 6, WIND.x1, 2, true, s === -1);
     for (let x = WIND.x0 + 6; x < WIND.x1; x += 6) {
       if (x >= WIND_AVENUE_GAP[0] && x <= WIND_AVENUE_GAP[1]) continue;
+      if (s === -1 && x >= 486 && x <= 516) continue;
       postPts.push([x + ox, heightAt(x + ox) + 0.4, windZ(x) + s * WIND.hw + oz]);
     }
   }
@@ -938,7 +941,7 @@ function addDistrictScenery(g, wd, mats) {
     for (const s of [-1, 1]) add(new THREE.PlaneGeometry(2.4, 0.9), new THREE.MeshBasicMaterial({ map }), px + s * 0.07, y + 2.3, pz).rotation.y = s * Math.PI / 2;
   };
   sign(258, 392, "MOUNTAIN 14%", "#a86a10");
-  sign(458, 355, "SUMMIT VIEW", "#14663f");
+  sign(482, 370, "SUMMIT VIEW", "#14663f");
   sign(36, 266, "PARKING", "#1b4fa8");
   sign(448, 224, "DRIFT PLAZA", "#7a2a8f");
   sign(560, 466, "RURAL VALLEY", "#14663f");
