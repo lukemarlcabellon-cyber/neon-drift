@@ -95,8 +95,9 @@ export function stepEngine(car, input, spec, gearState, dt) {
     }
     if (car.clutch > 0.55) car.dumped = false;
 
-    const dumping = (clutchDropRate > 1.25 && analogTarget < 0.25 && engage > 0.45 && throttle < 0.2) ||
-      (car.clutch < 0.25 && Math.abs(car.v) < 0.9 && throttle < 0.08 && !input.up);
+    const stopped = Math.abs(car.v) < 1.2;
+    const dumping = stopped && ((clutchDropRate > 1.5 && analogTarget < 0.2 && engage > 0.65 && throttle < 0.12) ||
+      (car.clutch < 0.22 && Math.abs(car.v) < 0.6 && throttle < 0.08 && !input.up));
     if (dumping) {
       car.stalled = true;
       car.shudder = 0;
@@ -157,6 +158,7 @@ export function stepEngine(car, input, spec, gearState, dt) {
 
   const rising = rpmTarget > car.rpm;
   let kRpm = spec.fuel === "diesel" ? (rising ? 4.2 : freeRev ? 2.1 : 5.4) : (rising ? 5.2 : freeRev ? 2.5 : 6.5);
+  if (isClutchMode && !freeRev) kRpm = 6.5 + engage * 9.0; // tyres spin engine when clutch connects
   if (isCvt && !freeRev) kRpm = rising ? 2.8 : 3.2;
 
   if (deadNow) {

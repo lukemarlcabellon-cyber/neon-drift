@@ -1688,8 +1688,9 @@ function updateCamera(dt) {
     const ey = 1.34 + seatRise() + view.seat / 100 + Math.sin(clockT * 58) * idleVib;
     const ez = look.back ? -0.35 : -0.28;
     const gNow = carGround();
-    const slope = world && world.kind === "roam" && !inGarage(renderPose.x, renderPose.z) ? car.tilt ?? gNow.sx : gNow.sx;
-    _fpEuler.set(-Math.atan(slope * Math.sin(h)), h, Math.atan(slope * Math.cos(h)), "YXZ");
+    const pitchSlope = world && world.kind === "roam" && !inGarage(renderPose.x, renderPose.z) ? (car.tilt ?? gNow.sx * Math.sin(h)) : gNow.sx * Math.sin(h);
+    const rollSlope = gNow.sx * Math.cos(h);
+    _fpEuler.set(-Math.atan(pitchSlope), h, Math.atan(rollSlope), "YXZ");
     _fpBodyQuat.setFromEuler(_fpEuler);
     // The driver rides on the springs with the cabin, so the road tips and leans.
     camera.position.set(ex + sx * 0.35, ey + sy * 0.35, ez).applyQuaternion(sprung.quaternion);
@@ -1792,9 +1793,10 @@ function updateVisuals(dt, now) {
   const gNow = carGround();
   const h = renderPose.h;
   player.group.position.set(wp.x, gNow.y, wp.z);
-  const slope = world && world.kind === "roam" && !inGarage(renderPose.x, renderPose.z) ? car.tilt ?? gNow.sx : gNow.sx;
+  const pitchSlope = world && world.kind === "roam" && !inGarage(renderPose.x, renderPose.z) ? (car.tilt ?? gNow.sx * Math.sin(h)) : gNow.sx * Math.sin(h);
+  const rollSlope = gNow.sx * Math.cos(h);
   player.group.rotation.order = "YXZ";
-  player.group.rotation.set(-Math.atan(slope * Math.sin(h)), h, Math.atan(slope * Math.cos(h)));
+  player.group.rotation.set(-Math.atan(pitchSlope), h, Math.atan(rollSlope));
   updateSuspension();
   const steerVis = (car.steer / CAR.maxSteer) * 2.5 * Math.PI;
   for (const p of player.steerPivots) p.rotation.y = -car.steer;

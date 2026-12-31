@@ -46,35 +46,34 @@ export function setGearboxType(car, type) {
 export function selectHPattern(car, slot, clutchPressed) {
   const isClutchMode = car.trans === "clutch";
   if (car.gear === "P" && !car.brakePedal) return { ok: false, reason: "brake" };
-  if (isClutchMode && !clutchPressed && car.clutch < 0.55) {
-    car.grindEvent = 0.35;
-    return { ok: false, reason: "grind" };
-  }
-  if (slot === "R") {
-    if (Math.abs(car.v) > ALMOST_STOP) {
-      car.grindEvent = 0.35;
-      return { ok: false, reason: "speed" };
-    }
-    car.gear = "R";
-    car.gearIdx = 1;
-    return { ok: true };
-  }
   if (slot === "N") {
     car.gear = "N";
     car.gearIdx = 1;
     return { ok: true };
+  }
+  const noClutch = isClutchMode && !clutchPressed && car.clutch < 0.55;
+  if (slot === "R") {
+    if (Math.abs(car.v) > ALMOST_STOP) {
+      car.grindEvent = 0.45;
+      return { ok: false, reason: "speed" };
+    }
+    if (noClutch) { car.grindEvent = 0.45; car.jerkEvent = 0.35; }
+    car.gear = "R";
+    car.gearIdx = 1;
+    return { ok: true, ground: noClutch };
   }
   const n = Number(slot);
   if (n >= 1 && n <= 6) {
     const spec = getVehicle(car.vehicleId);
     const tops = gearTops(spec);
     const maxForGear = tops[n - 1];
+    if (noClutch) { car.grindEvent = 0.45; car.jerkEvent = 0.35; }
     if (isClutchMode && car.gear === "D" && n < car.gearIdx && Math.abs(car.v) > maxForGear * 1.04) {
       car.gearIdx = n;
       car.rpm = spec.redline + 420;
       car.jerkEvent = Math.min(1, (Math.abs(car.v) - maxForGear) / 10 + 0.35);
       car.v *= Math.max(0.74, maxForGear / Math.max(1, Math.abs(car.v)));
-      return { ok: true, overRev: true };
+      return { ok: true, overRev: true, ground: noClutch };
     }
     if (!isClutchMode && car.gear === "D" && n < car.gearIdx && Math.abs(car.v) > maxForGear * 1.02) {
       return { ok: false, reason: "overrev" };
@@ -83,7 +82,7 @@ export function selectHPattern(car, slot, clutchPressed) {
     car.gearIdx = n;
     car.shiftCooldown = 0.16;
     car.shiftBlip = 0.18;
-    return { ok: true };
+    return { ok: true, ground: noClutch };
   }
   return { ok: false, reason: "invalid" };
 }
@@ -128,8 +127,9 @@ export function gearLabel(car) {
 
 export function shiftUp(car, clutchPressed = false) {
   if (car.trans === "clutch") {
-    if (!clutchPressed && car.clutch < 0.55) { car.grindEvent = 0.35; return false; }
-    if (car.gear === "R") { car.gear = "N"; car.gearIdx = 1; return true; }
+    const noClutch = !clutchPressed && car.clutch < 0.55;
+    if (car.gear === "R") { car.gear = "N"; car.gearIdx = 1; return true; } // shifting to N never grinds
+    if (noClutch) { car.grindEvent = 0.45; car.jerkEvent = 0.35; }
     if (car.gear === "N") { car.gear = "D"; car.gearIdx = 1; return true; }
     if (car.gear === "D" && car.gearIdx < 6) {
       car.gearIdx += 1;
@@ -150,11 +150,11 @@ export function shiftUp(car, clutchPressed = false) {
 
 export function shiftDown(car, clutchPressed = false) {
   if (car.trans === "clutch") {
-    if (!clutchPressed && car.clutch < 0.55) { car.grindEvent = 0.35; return false; }
-    if (car.gear === "D" && car.gearIdx > 1) return selectHPattern(car, car.gearIdx - 1, true).ok;
-    if (car.gear === "D" && car.gearIdx === 1) { car.gear = "N"; car.gearIdx = 1; return true; }
+    if (car.gear === "D" && car.gearIdx > 1) return selectHPattern(car, car.gearIdx - 1, clutchPressed).ok;
+    if (car.gear === "D" && car.gearIdx === 1) { car.gear = "N"; car.gearIdx = 1; return true; } // to N: free
     if (car.gear === "N") {
-      if (Math.abs(car.v) > ALMOST_STOP) { car.grindEvent = 0.35; return false; }
+      if (Math.abs(car.v) > ALMOST_STOP) { car.grindEvent = 0.45; return false; }
+      if (!clutchPressed && car.clutch < 0.55) { car.grindEvent = 0.45; car.jerkEvent = 0.35; }
       car.gear = "R"; car.gearIdx = 1; return true;
     }
     return false;
