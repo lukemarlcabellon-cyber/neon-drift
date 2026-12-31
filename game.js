@@ -109,13 +109,13 @@ function beginIgnAction() {
   if (car.engineOn === false || car.stalled) {
     const res = startEngine(car, input.clutch);
     if (!res.ok) flashIgnDenied();
-    else { if (car.ignEvent === "start") { sound.starter(); car.ignEvent = ""; } }
+    else { if (car.ignEvent === "start") { sound.starter(car.vehicleId); car.ignEvent = ""; } }
     syncUi();
     return;
   }
   if (Math.abs(car.v) <= ALMOST_STOP) {
     const res = stopEngine(car, false);
-    if (res.ok && car.ignEvent === "stop") { sound.shutdown(); car.ignEvent = ""; }
+    if (res.ok && car.ignEvent === "stop") { sound.shutdown(car.vehicleId); car.ignEvent = ""; }
     syncUi();
   } else {
     ignHolding = true;
@@ -1312,7 +1312,53 @@ function loadWorld(wd) {
   scene.fog.density = maxSpan < 120 ? 0.0055 : 0.005;
 }
 
-// ---------- Sound (Web Audio, no files) ----------
+// ---------- Sound (Real WAV RPM banks + Web Audio fallback) ----------
+const SOUND_BANKS = {
+  civic: {
+    layers: [
+      { rpm: 800, url: "./sounds/civic/rpm_800.wav" },
+      { rpm: 1935, url: "./sounds/civic/rpm_1935.wav" },
+      { rpm: 3557, url: "./sounds/civic/rpm_3557.wav" },
+      { rpm: 4989, url: "./sounds/civic/rpm_4989.wav" },
+      { rpm: 6540, url: "./sounds/civic/rpm_6540.wav" },
+    ],
+    start: "./sounds/civic/start.wav",
+    stop: "./sounds/civic/stop.wav",
+    gain: 1.05,
+  },
+  vios: {
+    layers: [
+      { rpm: 800, url: "./sounds/vios/rpm_800.wav" },
+      { rpm: 2000, url: "./sounds/vios/rpm_2000.wav" },
+      { rpm: 3500, url: "./sounds/vios/rpm_3500.wav" },
+      { rpm: 5500, url: "./sounds/vios/rpm_5500.wav" },
+    ],
+    gain: 0.92,
+  },
+  innova: {
+    layers: [
+      { rpm: 800, url: "./sounds/innova/rpm_800.wav" },
+      { rpm: 1600, url: "./sounds/innova/rpm_1600.wav" },
+      { rpm: 2400, url: "./sounds/innova/rpm_2400.wav" },
+      { rpm: 3400, url: "./sounds/innova/rpm_3400.wav" },
+      { rpm: 4400, url: "./sounds/innova/rpm_4400.wav" },
+    ],
+    start: "./sounds/innova/start.wav",
+    gain: 1.1,
+  },
+  hilux: {
+    layers: [
+      { rpm: 800, url: "./sounds/hilux/rpm_800.wav" },
+      { rpm: 1500, url: "./sounds/hilux/rpm_1500.wav" },
+      { rpm: 2300, url: "./sounds/hilux/rpm_2300.wav" },
+      { rpm: 3500, url: "./sounds/hilux/rpm_3500.wav" },
+      { rpm: 4100, url: "./sounds/hilux/rpm_4100.wav" },
+    ],
+    start: "./sounds/hilux/start.wav",
+    gain: 1.12,
+  },
+};
+
 const sound = (() => {
   let ac = null, master = null, noiseBuf = null;
   let muted = false;
@@ -1320,12 +1366,65 @@ const sound = (() => {
 
   // Engine layer nodes. Built once in ensure().
   let engBus = null, engGain = null, engTone = null, engDrive = null, shaper = null;
-  let oscs = [];                       // firing-frequency layers
+  let sampleBus = null, sampleFilter = null;
+  let activeBankId = null, activeNodes = [];
+  const bankCache = new Map();
+  let oscs = [];                       // firing-frequency layers (fallback synth)
   let lfo = null, lfoPitch = null, lfoAmpGain = null;
   let exhSrc = null, exhFilt = null, exhGain = null;
   let intakeSrc = null, intakeFilt = null, intakeGain = null;
   let prevThrottle = 0, lastPop = -1;
   let skidGain = null, skidFilt = null, windGain = null, windFilt = null, roadGain = null, roadFilt = null, turboOsc = null, turboGain = null;
+
+  async function decodeUrl(url) {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const arr = await res.arrayBuffer();
+    return ac.decodeAudioData(arr);
+  }
+
+  function loadBank(vehicleId) {
+    if (!ac || !SOUND_BANKS[vehicleId]) return null;
+    if (bankCache.has(vehicleId)) return bankCache.get(vehicleId);
+    const cfg = SOUND_BANKS[vehicleId];
+    const state = { ready: false, failed: false, layers: [], startBuf: null, stopBuf: null, gain: cfg.gain || 1 };
+    bankCache.set(vehicleId, state);
+    Promise.all([
+      Promise.all(cfg.layers.map(async (l) => ({ rpm: l.rpm, buf: await decodeUrl(l.url) }))),
+      cfg.start ? decodeUrl(cfg.start).catch(() => null) : Promise.resolve(null),
+      cfg.stop ? decodeUrl(cfg.stop).catch(() => null) : Promise.resolve(null),
+    ]).then(([layers, startBuf, stopBuf]) => {
+      layers.sort((a, b) => a.rpm - b.rpm);
+      state.layers = layers;
+      state.startBuf = startBuf;
+      state.stopBuf = stopBuf;
+      state.ready = layers.length > 0;
+    }).catch(() => {
+      state.failed = true;
+    });
+    return state;
+  }
+
+  function activateBankNodes(vehicleId, state) {
+    if (activeBankId === vehicleId && activeNodes.length) return;
+    for (const n of activeNodes) {
+      try { n.src.stop(); } catch (e) { /* ignore */ }
+      try { n.src.disconnect(); n.gain.disconnect(); } catch (e) { /* ignore */ }
+    }
+    activeNodes = [];
+    activeBankId = vehicleId;
+    for (const l of state.layers) {
+      const src = ac.createBufferSource();
+      src.buffer = l.buf;
+      src.loop = true;
+      const gain = ac.createGain();
+      gain.gain.value = 0;
+      src.connect(gain);
+      gain.connect(sampleFilter);
+      src.start();
+      activeNodes.push({ rpm: l.rpm, src, gain });
+    }
+  }
 
   function makeNoise(sec) {
     const buf = ac.createBuffer(1, Math.floor(ac.sampleRate * sec), ac.sampleRate);
@@ -1388,6 +1487,14 @@ const sound = (() => {
     engBus = ac.createGain();
     engBus.gain.value = 0;
     engBus.connect(master);
+    sampleBus = ac.createGain();
+    sampleBus.gain.value = 0;
+    sampleBus.connect(engBus);
+    sampleFilter = ac.createBiquadFilter();
+    sampleFilter.type = "lowpass";
+    sampleFilter.frequency.value = 6500;
+    sampleFilter.Q.value = 0.7;
+    sampleFilter.connect(sampleBus);
     engGain = ac.createGain();
     engGain.gain.value = 0;
     engTone = ac.createBiquadFilter();
@@ -1529,38 +1636,85 @@ const sound = (() => {
     o.stop(at + 0.12);
   }
 
-  function setEngine(rpm, active, throttle, vehicleId = "civic") {
+  function setEngine(rpm, active, throttle, vehicleId = "civic", inCar = false) {
     if (!ac) return;
     const spec = getVehicle(vehicleId);
     const isDiesel = spec.fuel === "diesel";
     const t = ac.currentTime;
     const ratio = Math.min(1, Math.max(0, (rpm - spec.idleRpm) / (spec.redline - spec.idleRpm)));
     const thr = active ? Math.min(1, Math.max(0, throttle)) : 0;
-    // Diesel playback pitch is deeper & punchier than gas inline-4
+
+    const bank = loadBank(vehicleId);
+    const useReal = !!(bank && bank.ready);
+    if (useReal) {
+      activateBankNodes(vehicleId, bank);
+      const n = activeNodes.length;
+      let lo = 0, hi = 0, blend = 0;
+      if (n > 1) {
+        if (rpm <= activeNodes[0].rpm) {
+          lo = hi = 0;
+        } else if (rpm >= activeNodes[n - 1].rpm) {
+          lo = hi = n - 1;
+        } else {
+          for (let i = 0; i < n - 1; i++) {
+            if (rpm >= activeNodes[i].rpm && rpm <= activeNodes[i + 1].rpm) {
+              lo = i; hi = i + 1;
+              blend = (rpm - activeNodes[i].rpm) / Math.max(1, activeNodes[i + 1].rpm - activeNodes[i].rpm);
+              break;
+            }
+          }
+        }
+      }
+      for (let i = 0; i < n; i++) {
+        const node = activeNodes[i];
+        const rate = Math.min(1.85, Math.max(0.45, rpm / node.rpm));
+        node.src.playbackRate.setTargetAtTime(rate, t, 0.02);
+        let w = 0;
+        if (lo === hi) w = i === lo ? 1 : 0;
+        else if (i === lo) w = Math.cos(blend * Math.PI * 0.5);
+        else if (i === hi) w = Math.sin(blend * Math.PI * 0.5);
+        node.gain.gain.setTargetAtTime(w, t, 0.03);
+      }
+      let lvl = active ? (0.34 + ratio * 0.28 + thr * 0.34) * bank.gain : 0;
+      let tc = 0.04;
+      if (active && rpm > spec.redline - 120) {
+        const sq = Math.sin(t * Math.PI * 2 * 11) > 0 ? 1 : 0;
+        lvl *= 0.55 + 0.45 * sq;
+        tc = 0.012;
+      }
+      const maxFreq = inCar ? 2600 : 7500;
+      sampleFilter.frequency.setTargetAtTime((inCar ? 1100 : 2200) + ratio * (maxFreq * 0.55) + thr * (maxFreq * 0.35), t, 0.04);
+      sampleBus.gain.setTargetAtTime(lvl, t, tc);
+    } else if (sampleBus) {
+      sampleBus.gain.setTargetAtTime(0, t, 0.03);
+    }
+
+    // Diesel playback pitch is deeper & punchier than gas inline-4 (fallback synth when WAVs are loading)
     const pitchScale = isDiesel ? 0.72 : (spec.vtec ? 1.0 : 0.92);
     for (const { o } of oscs) o.playbackRate.setTargetAtTime(Math.max(0.2, (rpm / LOOP_RPM) * pitchScale), t, 0.018);
 
     const vtec = !isDiesel && spec.vtec && active && thr > 0.25 ? Math.min(1, Math.max(0, (rpm - 4700) / 550)) : 0;
+    const synthMix = useReal ? 0 : 1;
     if (isDiesel) {
       // Deep turbodiesel knock + low-end growl
       engTone.frequency.setTargetAtTime(190 + ratio * 620 + thr * 420, t, 0.05);
       engDrive.gain.setTargetAtTime(1.05 + thr * 0.85 + ratio * 0.15, t, 0.05);
       exhFilt.frequency.setTargetAtTime(110 + ratio * 240 + thr * 210, t, 0.06);
-      exhGain.gain.setTargetAtTime(active ? 0.07 + ratio * 0.06 + thr * 0.1 : 0, t, 0.06);
+      exhGain.gain.setTargetAtTime(active ? (0.07 + ratio * 0.06 + thr * 0.1) * synthMix : 0, t, 0.06);
       intakeFilt.frequency.setTargetAtTime(520 + ratio * 980 + thr * 420, t, 0.05);
-      intakeGain.gain.setTargetAtTime(active ? thr * (0.04 + ratio * 0.07) : 0, t, 0.06);
+      intakeGain.gain.setTargetAtTime(active ? thr * (0.04 + ratio * 0.07) * synthMix : 0, t, 0.06);
     } else {
       engTone.frequency.setTargetAtTime((spec.vtec ? 340 : 280) + ratio * (spec.vtec ? 1950 : 1450) + thr * 980 + vtec * 1350, t, 0.04);
       engDrive.gain.setTargetAtTime(0.7 + thr * 0.9 + ratio * 0.25 + vtec * 0.55, t, 0.04);
       exhFilt.frequency.setTargetAtTime(175 + ratio * 440 + thr * 300 + vtec * 380, t, 0.05);
       const overrun = active && thr < 0.05 && rpm > 2200;
-      exhGain.gain.setTargetAtTime(active ? 0.055 + ratio * 0.08 + thr * 0.1 + vtec * 0.04 + (overrun ? 0.05 : 0) : 0, t, 0.05);
+      exhGain.gain.setTargetAtTime(active ? (0.055 + ratio * 0.08 + thr * 0.1 + vtec * 0.04 + (overrun ? 0.05 : 0)) * synthMix : 0, t, 0.05);
       if (spec.vtec && overrun && rpm > 3000 && t - lastPop > 0.22 && Math.random() < 0.06) {
         lastPop = t;
         pop(t + 0.02, 0.05 + Math.random() * 0.08);
       }
       intakeFilt.frequency.setTargetAtTime(860 + ratio * 2000 + thr * 600 + vtec * 950, t, 0.04);
-      intakeGain.gain.setTargetAtTime(active ? thr * (0.055 + ratio * 0.11 + vtec * 0.09) : 0, t, 0.05);
+      intakeGain.gain.setTargetAtTime(active ? thr * (0.055 + ratio * 0.11 + vtec * 0.09) * synthMix : 0, t, 0.05);
     }
     if (turboGain && turboOsc) {
       const spool = isDiesel && active ? Math.max(0, (rpm - 1400) / (spec.redline - 1400)) * thr : 0;
@@ -1570,9 +1724,9 @@ const sound = (() => {
 
     const idle = active ? 1 - ratio : 0;
     lfoPitch.gain.setTargetAtTime((isDiesel ? 10 : 2) + idle * (isDiesel ? 36 : 22), t, 0.08);
-    lfoAmpGain.gain.setTargetAtTime(idle * (isDiesel ? 0.065 : 0.04), t, 0.08);
+    lfoAmpGain.gain.setTargetAtTime(idle * (isDiesel ? 0.065 : 0.04) * synthMix, t, 0.08);
 
-    let lvl = active ? 0.05 + ratio * 0.075 + thr * 0.075 : 0;
+    let lvl = active ? (0.05 + ratio * 0.075 + thr * 0.075) * synthMix : 0;
     let tc = 0.06;
     if (active && rpm > spec.redline - 120) {
       const sq = Math.sin(t * Math.PI * 2 * 11) > 0 ? 1 : 0;
@@ -1724,9 +1878,20 @@ const sound = (() => {
     ns.start(t);
     ns.stop(t + 0.2);
   }
-  function starter() {
+  function starter(vehicleId = "civic") {
     wake();
     if (!ac) return;
+    const bank = loadBank(vehicleId);
+    if (bank && bank.startBuf) {
+      const src = ac.createBufferSource();
+      src.buffer = bank.startBuf;
+      const g = ac.createGain();
+      g.gain.value = 0.72;
+      src.connect(g);
+      g.connect(master);
+      src.start();
+      return;
+    }
     const t = ac.currentTime;
     // Starter motor cranking (~0.95s rhythmic chug-chug-chug)
     const o = ac.createOscillator();
@@ -1756,9 +1921,20 @@ const sound = (() => {
     o.start(t);
     o.stop(t + 1.48);
   }
-  function shutdown() {
+  function shutdown(vehicleId = "civic") {
     wake();
     if (!ac) return;
+    const bank = loadBank(vehicleId);
+    if (bank && bank.stopBuf) {
+      const src = ac.createBufferSource();
+      src.buffer = bank.stopBuf;
+      const g = ac.createGain();
+      g.gain.value = 0.72;
+      src.connect(g);
+      g.connect(master);
+      src.start();
+      return;
+    }
     const t = ac.currentTime;
     const o = ac.createOscillator();
     o.type = "triangle";
@@ -2224,8 +2400,8 @@ function update(dt) {
   stepCar(car, input, dt);
   if ((car.grindEvent || 0) > prevGrind + 0.05) { sound.grind(); flashGrind(); }
   if (car.ignEvent === "stall") { sound.stall(); car.ignEvent = ""; syncIgnBtn(); }
-  else if (car.ignEvent === "start") { sound.starter(); car.ignEvent = ""; syncIgnBtn(); }
-  else if (car.ignEvent === "stop") { sound.shutdown(); car.ignEvent = ""; syncIgnBtn(); }
+  else if (car.ignEvent === "start") { sound.starter(car.vehicleId); car.ignEvent = ""; syncIgnBtn(); }
+  else if (car.ignEvent === "stop") { sound.shutdown(car.vehicleId); car.ignEvent = ""; syncIgnBtn(); }
   if (ignHolding) {
     if (car.engineOn === false || state !== "playing") {
       endIgnAction();
@@ -2233,7 +2409,7 @@ function update(dt) {
       ignHoldTime += dt;
       if (ignHoldTime >= 2.0) {
         const res = stopEngine(car, true);
-        if (res.ok) { sound.shutdown(); car.ignEvent = ""; }
+        if (res.ok) { sound.shutdown(car.vehicleId); car.ignEvent = ""; }
         endIgnAction();
         syncUi();
       } else {
@@ -2561,7 +2737,7 @@ function updateVisuals(dt, now) {
   // Engine sound follows RPM. Tyre squeal also plays during a launch run.
   const active = state === "playing";
   const engineLive = active && car.engineOn !== false && !car.stalled && (car.cranking || 0) <= 0;
-  sound.setEngine(car.rpm, engineLive, engineLive ? car.throttle : 0, car.vehicleId);
+  sound.setEngine(car.rpm, engineLive, engineLive ? car.throttle : 0, car.vehicleId, camMode === "fp");
   sound.setSkid(active ? Math.max(car.slip, car.launchSlip || 0, (car.wheelSpin || 0) * 0.75) : 0);
   sound.setRoadWind(active ? car.v : 0, camMode === "fp", !car.air);
   if (active && sound._lastGear !== undefined && sound._lastGear !== car.gear) sound.shiftClunk();

@@ -1,6 +1,7 @@
 // NEON DRIFT — Stage 3 per-car LHD first-person interiors, procedural materials,
 // animated clutch/brake/gas pedals, live mirrors & reverse camera.
 import * as THREE from "./vendor/three.module.min.js";
+import { mergeGeometries } from "./vendor/addons/BufferGeometryUtils.js";
 
 function makeLeatherTexture(baseHex = "#b8bcc8", grainR = 172, grainG = 176, grainB = 188) {
   const S = 128;
@@ -98,7 +99,7 @@ function makeCarbonTexture() {
 // Per-car interior specs grounded in the user's LHD reference photos.
 const INTERIOR_THEMES = {
   innova: {
-    name: "INNOVA 2.0 Q",
+    name: "INNOVA 2.8D",
     dash: 0x5c606e,
     trim: 0x8f5634,      // warm dark woodgrain trim strip
     trimTex: "wood",
@@ -149,7 +150,7 @@ const INTERIOR_THEMES = {
     parkPos: [0, 0.92, -2.18],
   },
   hilux: {
-    name: "HILUX 2.4",
+    name: "HILUX 2.8D",
     dash: 0x4a4e58,
     trim: 0x7c8390,      // tough brushed silver trim strips
     trimTex: "carbon",
@@ -275,9 +276,12 @@ export function makeCockpit(player, M, box, eye) {
 
   // Per-car horizontal dash accent strip (woodgrain on Innova, silver on Hilux/Vios, grey bezel on Civic)
   const dashStrip = box(root, 1.56, 0.048, 0.025, 0, 0.96, 0.605, dashAccentMat);
+  dashStrip.userData.dynamic = true;
   // Center stack vertical trim pillars (Innova silver / Hilux accent)
   const leftPillar = box(root, 0.026, 0.39, 0.036, 0.015, 0.87, 0.535, pillarMat);
+  leftPillar.userData.dynamic = true;
   const rightPillar = box(root, 0.026, 0.39, 0.036, -0.295, 0.87, 0.535, pillarMat);
+  rightPillar.userData.dynamic = true;
 
   // Dashboard air vents
   const addVent = (vx, vy, vz, vw) => {
@@ -292,6 +296,7 @@ export function makeCockpit(player, M, box, eye) {
 
   // Optional top center digital clock pod (Innova & Hilux)
   const clockPod = new THREE.Group();
+  clockPod.userData.dynamic = true;
   root.add(clockPod);
   box(clockPod, 0.12, 0.036, 0.036, -0.14, 1.155, 0.57, M.interiorTrim);
   const clockFace = new THREE.MeshBasicMaterial({ color: 0x7ec8ff });
@@ -299,6 +304,7 @@ export function makeCockpit(player, M, box, eye) {
 
   // Center stack climate controls: modern rotary dials vs. classic Civic EG6 slider bar
   const rotaryGroup = new THREE.Group();
+  rotaryGroup.userData.dynamic = true;
   root.add(rotaryGroup);
   box(rotaryGroup, 0.28, 0.11, 0.06, -0.14, 0.835, 0.56, M.interiorTrim);
   for (const kx of [-0.22, -0.14, -0.06]) {
@@ -310,6 +316,7 @@ export function makeCockpit(player, M, box, eye) {
   box(rotaryGroup, 0.028, 0.018, 0.015, -0.14, 0.882, 0.525, hazardMat);
 
   const sliderGroup = new THREE.Group();
+  sliderGroup.userData.dynamic = true;
   root.add(sliderGroup);
   box(sliderGroup, 0.27, 0.10, 0.055, -0.14, 0.835, 0.56, M.interiorTrim);
   box(sliderGroup, 0.09, 0.014, 0.012, -0.20, 0.825, 0.53, new THREE.MeshBasicMaterial({ color: 0x3b82f6 }));
@@ -326,11 +333,13 @@ export function makeCockpit(player, M, box, eye) {
   const pipPositions = [["P", 0.33], ["R", 0.26], ["N", 0.19], ["D", 0.12]];
   for (const [gName, pz] of pipPositions) {
     const pm = new THREE.MeshBasicMaterial({ color: 0x3b4266 });
-    box(root, 0.022, 0.006, 0.022, 0.072, 0.727, pz, pm);
+    const pipMesh = box(root, 0.022, 0.006, 0.022, 0.072, 0.727, pz, pm);
+    pipMesh.userData.dynamic = true;
     gearPips[gName] = pm;
   }
 
   const lever = new THREE.Group();
+  lever.userData.dynamic = true;
   lever.position.set(0, 0.69, 0.22);
   root.add(lever);
   box(lever, 0.026, 0.14, 0.026, 0, 0.07, 0, M.hub);
@@ -341,6 +350,7 @@ export function makeCockpit(player, M, box, eye) {
   // Metallic pedals: gas, brake, and clutch (shown automatically in manual mode)
   const pedal = (x, w) => {
     const p = new THREE.Group();
+    p.userData.dynamic = true;
     p.position.set(x, 0.66, 0.66);
     root.add(p);
     box(p, 0.025, 0.2, 0.025, 0, -0.1, 0, M.interiorTrim);
@@ -353,7 +363,11 @@ export function makeCockpit(player, M, box, eye) {
 
   // Live mirrors & reverse camera
   const target = (w, h) => {
-    const t = new THREE.WebGLRenderTarget(w, h);
+    const t = new THREE.WebGLRenderTarget(w, h, {
+      generateMipmaps: false,
+      minFilter: THREE.LinearFilter,
+      magFilter: THREE.LinearFilter,
+    });
     t.texture.repeat.x = -1;
     t.texture.offset.x = 1;
     return t;
@@ -397,7 +411,42 @@ export function makeCockpit(player, M, box, eye) {
   const infoTex = new THREE.CanvasTexture(info);
   infoTex.colorSpace = THREE.SRGBColorSpace;
   const screen = panel(infoTex, 0.26, 0.16, -0.14, 0.99, 0.545, 0.026, false);
+  screen.userData.dynamic = true;
   screen.parent.rotation.set(-0.05, Math.PI + 0.12, 0);
+
+  // Batch static interior meshes by material to cut draw calls (~70 -> ~6)
+  root.updateMatrixWorld(true);
+  const staticGroups = new Map();
+  const toRemove = [];
+  const invRoot = root.matrixWorld.clone().invert();
+  const collectStatic = (node) => {
+    if (node.userData?.dynamic) return;
+    if (node.isMesh && !node.material?.map?.isRenderTargetTexture) {
+      const mat = node.material;
+      if (!staticGroups.has(mat.uuid)) staticGroups.set(mat.uuid, { mat, geos: [] });
+      const g = node.geometry.clone();
+      g.applyMatrix4(new THREE.Matrix4().multiplyMatrices(invRoot, node.matrixWorld));
+      staticGroups.get(mat.uuid).geos.push(g);
+      toRemove.push(node);
+      return;
+    }
+    for (const ch of node.children) collectStatic(ch);
+  };
+  collectStatic(root);
+  for (const { mat, geos } of staticGroups.values()) {
+    if (geos.length < 2) continue;
+    const merged = mergeGeometries(geos, false);
+    if (!merged) continue;
+    const batched = new THREE.Mesh(merged, mat);
+    batched.castShadow = false;
+    batched.receiveShadow = false;
+    batched.matrixAutoUpdate = false;
+    batched.updateMatrix();
+    root.add(batched);
+    for (const n of toRemove) {
+      if (n.material === mat) n.removeFromParent();
+    }
+  }
 
   let activeId = "civic";
   let shown = "";
@@ -570,6 +619,7 @@ export function makeCockpit(player, M, box, eye) {
       drawInfo(car.gear, car.trans || (car.auto ? "auto" : "manual"));
     },
     render(renderer, scene) {
+      if (!root.visible) return;
       turn++;
       const inRev = shown.includes(":R:");
       const forceRev = inRev && !park._wasRev;
