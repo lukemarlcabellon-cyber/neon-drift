@@ -3,10 +3,12 @@ import * as THREE from "./vendor/three.module.min.js";
 import {
   CAR, IDLE_RPM, REDLINE, ALMOST_STOP, GEAR_TOPS_KMH,
   makeCar, placeCar, setGear, setGearboxType, shiftUp, shiftDown, gearLabel, startEngine, stopEngine, restartEngine, selectHPattern,
-  stepCar, resolveCollisions, queryObstacles, penetration, carInsideBay, makeRoamWorld, CHALLENGES,
-} from "./sim.js";
+  stepCar, resolveCollisions, penetration, carInsideBay,
+} from "./physics/car.js";
 import { makeCockpit } from "./cockpit.js";
-import { MODELS, loadCar, makePicker } from "./carmodel.js";
+import { createGfxAssets, buildRoundedCarMesh, buildVehicleVariant, updatePlayerCarLights, loadCar, makePicker } from "./car-visuals.js";
+import { createRoadReflector, createDrivingEffects } from "./effects.js";
+import { createSound } from "./sound.js";
 import { makeLights } from "./lights.js";
 import {
   KEY_ACTIONS, LAYOUT_ITEMS, formatKey, actionLabel,
@@ -14,31 +16,22 @@ import {
   loadSteerMode, saveSteerMode,
   loadLayout, saveLayout, defaultLayout, snapToGrid, clampOffset, findOverlaps,
 } from "./controls.js";
-import {
-  createGfxAssets,
-  buildRoundedCarMesh,
-  buildVehicleVariant,
-  updatePlayerCarLights,
-  tiledGroundRect,
-  makeTexturedBuildingMesh,
-  addWorldDetails,
-  createRoadReflector,
-  createDrivingEffects,
-} from "./gfx.js";
-
-// ---------- DOM ----------
-import { heightAt, slopeAt, applyHills, enableHills, fly } from "./hills.js";
 import { mergeStatic, makeAutoScale, makeTilt } from "./mobile.js";
-import { addDistrict, makeChunkStreamer, drawMinimap } from "./district.js";
-import { G, inGarage, garageSurface } from "./garage.js";
-import { setCarLevel } from "./hills.js";
+import {
+  G, inGarage, enableHills, setCarLevel, fxHeight,
+  createMapMaterials, makeRoamWorld, CHALLENGES,
+  buildMapScene, makeChunkStreamer, drawMinimap, createMapApi,
+} from "./map.js";
 import { VEHICLE_ORDER, getVehicle } from "./vehicles.js";
-// Height and slope under the car: car park floors, otherwise the terrain.
+
+let mapApi = null;
 function carGround() {
-  if (car.air) return { y: car.air.y, sx: car.tilt }; // in the air
-  if (world && world.kind === "roam" && inGarage(car.x, car.z)) return garageSurface(car.x, car.z, car.y || 0);
-  const wx = world ? car.x - world.w / 2 : 0;
-  return { y: heightAt(wx), sx: slopeAt(wx) };
+  if (car.air) return { y: car.air.y, sx: car.tilt };
+  if (mapApi) {
+    const s = mapApi.surfaceAt(car.x, car.z, car.y || 0);
+    return { y: s.y, sx: s.slopeX };
+  }
+  return { y: 0, sx: 0 };
 }
 const byId = (id) => document.getElementById(id);
 const canvas = byId("game");
@@ -417,9 +410,10 @@ sun.position.set(40, 70, 25);
 scene.add(sun);
 
 const gfx = createGfxAssets();
+const mapMats = createMapMaterials();
 const roadReflector = createRoadReflector();
 scene.add(roadReflector.mesh);
-const drivingFx = createDrivingEffects(scene, gfx);
+const drivingFx = createDrivingEffects(scene, fxHeight);
 
 // ---------- Shared textures / materials ----------
 function makeGlowTexture(inner, mid) {
@@ -985,7 +979,7 @@ function applyTimeOfDay() {
   const nightGlow = p.glow > 0;
   player.glow.visible = highGfx && nightGlow;
   player.headLights.forEach((sp, i) => { sp.visible = highGfx && nightGlow && i === 0; });
-  for (const hm of haloMats) hm.opacity = p.id === "night" ? 0.2 : p.id === "dusk" ? 0.12 : 0;
+  for (const hm of mapMats.haloMats) hm.opacity = p.id === "night" ? 0.2 : p.id === "dusk" ? 0.12 : 0;
   const tb = byId("tod-btn");
   if (tb) {
     tb.textContent = p.label;
@@ -1058,180 +1052,8 @@ function toggleFullscreen() {
 let world = null;
 let worldGroup = null;
 let targetFx = null;
-
-function buildWorldScene(wd) {
-  const g = new THREE.Group();
-  const ox = -wd.w / 2;
-  const oz = -wd.d / 2;
-  targetFx = null;
-
-  const span = Math.max(wd.w, wd.d) + 90;
-  tiledGroundRect(g, 0, 0, span, span, 0, M.ground, 10, true);
-  const grid = new THREE.GridHelper(span, Math.round(span / 4), 0x1e1d3f, 0x131228);
-  grid.position.y = 0.008;
-  grid.userData.isGround = true;
-  g.add(grid);
-
-  // Roads with textured asphalt & intersection-aware markings
-  const hRoads = wd.roads.filter((r) => r.dir === "h");
-  const vRoads = wd.roads.filter((r) => r.dir === "v");
-  const inVIntersection = (x) => vRoads.some((vr) => x > vr.x - 1.5 && x < vr.x + vr.w + 1.5);
-  const inHIntersection = (z) => hRoads.some((hr) => z > hr.z - 1.5 && z < hr.z + hr.d + 1.5);
-
-  const dashRects = [];
-  for (const r of wd.roads) {
-    const cx = r.x + r.w / 2 + ox;
-    const cz = r.z + r.d / 2 + oz;
-    tiledGroundRect(g, cx, cz, r.w, r.d, 0.02, M.road, 8, true);
-    if (r.dir === "h") {
-      // Split glowing edge lines around perpendicular roads so intersections stay clean
-      let segStart = r.x;
-      const cuts = vRoads.map((vr) => [vr.x, vr.x + vr.w]).sort((a, b) => a[0] - b[0]);
-      for (const [c0, c1] of [...cuts, [r.x + r.w, r.x + r.w]]) {
-        if (c0 > segStart + 0.5) {
-          const sw = c0 - segStart;
-          const scx = segStart + sw / 2 + ox;
-          groundRect(g, scx, r.z + 0.14 + oz, sw, 0.22, 0.035, M.edgeCyan);
-          groundRect(g, scx, r.z + r.d - 0.14 + oz, sw, 0.22, 0.035, M.edgePurple);
-        }
-        segStart = Math.max(segStart, c1);
-      }
-      for (let x = r.x + 1.5; x < r.x + r.w - 2.5; x += 4.5) {
-        if (!inVIntersection(x + 0.8)) dashRects.push({ x: x + 0.8 + ox, z: cz, w: 2.2, d: 0.16 });
-      }
-    } else {
-      let segStart = r.z;
-      const cuts = hRoads.map((hr) => [hr.z, hr.z + hr.d]).sort((a, b) => a[0] - b[0]);
-      for (const [c0, c1] of [...cuts, [r.z + r.d, r.z + r.d]]) {
-        if (c0 > segStart + 0.5) {
-          const sd = c0 - segStart;
-          const scz = segStart + sd / 2 + oz;
-          groundRect(g, r.x + 0.14 + ox, scz, 0.22, sd, 0.035, M.edgeCyan);
-          groundRect(g, r.x + r.w - 0.14 + ox, scz, 0.22, sd, 0.035, M.edgePurple);
-        }
-        segStart = Math.max(segStart, c1);
-      }
-      for (let z = r.z + 1.5; z < r.z + r.d - 2.5; z += 4.5) {
-        if (!inHIntersection(z + 0.8)) dashRects.push({ x: cx, z: z + 0.8 + oz, w: 0.16, d: 2.2 });
-      }
-    }
-  }
-  if (dashRects.length) {
-    const im = new THREE.InstancedMesh(UNIT_PLANE, M.dash, dashRects.length);
-    im.userData.isGround = true;
-    const dummy = new THREE.Object3D();
-    dashRects.forEach((q, i) => {
-      dummy.position.set(q.x, 0.04, q.z);
-      dummy.rotation.set(-Math.PI / 2, 0, 0);
-      dummy.scale.set(q.w, q.d, 1);
-      dummy.updateMatrix();
-      im.setMatrixAt(i, dummy.matrix);
-    });
-    im.instanceMatrix.needsUpdate = true;
-    g.add(im);
-  }
-
-  // Parking lots with textured asphalt
-  for (const l of wd.lots) {
-    tiledGroundRect(g, l.x + l.w / 2 + ox, l.z + l.d / 2 + oz, l.w, l.d, 0.022, M.lot, 8, true);
-  }
-  // Crisp bay outlines
-  for (const b of wd.bays) {
-    if (wd.target && b.x === wd.target.x && b.z === wd.target.z && b.w === wd.target.w) continue;
-    bayLines(g, b, ox, oz, M.bay, 0.045);
-  }
-
-  // Curbs, sidewalks, crosswalks, street lamps & trees
-  addWorldDetails(g, wd, ox, oz, gfx, M);
-
-  // Glowing target bay
-  if (wd.target) {
-    const t = wd.target;
-    const tx = t.x + ox, tz = t.z + oz;
-    const fill = groundRect(g, tx + t.w / 2, tz + t.d / 2, t.w - 0.12, t.d - 0.12, 0.05, M.targetFill);
-    const lineMat = M.targetLine;
-    const lines = new THREE.Group();
-    bayLines(lines, t, ox, oz, lineMat, 0.06);
-    g.add(lines);
-    // Low corner posts mark the closed corners.
-    const postMat = lineMat;
-    const cornersFor = t.open === "south" ? [0, 1] : t.open === "north" ? [2, 3] : t.open === "west" ? [1, 2] : [0, 3];
-    const cs = [[tx, tz], [tx + t.w, tz], [tx + t.w, tz + t.d], [tx, tz + t.d]];
-    for (const ci of cornersFor) {
-      const post = new THREE.Mesh(UNIT_BOX, postMat);
-      post.scale.set(0.1, 0.55, 0.1);
-      post.position.set(cs[ci][0], 0.28, cs[ci][1]);
-      g.add(post);
-    }
-    const pm = new THREE.Mesh(UNIT_PLANE, M.pmark);
-    pm.rotation.x = -Math.PI / 2;
-    pm.scale.set(2.2, 2.2, 1);
-    pm.position.set(tx + t.w / 2, 0.07, tz + t.d / 2);
-    pm.userData.isGround = true;
-    g.add(pm);
-    targetFx = { fill, lineMat, pm, baseColor: new THREE.Color(0.4, 2.0, 2.4), onColor: new THREE.Color(0.5, 2.3, 1.4) };
-  }
-
-  // Obstacles: lit-window buildings, striped barriers, rounded parked cars
-  const lineCyan = M.lineCyan;
-  let bldgIdx = 0;
-  for (const o of wd.obstacles) {
-    if (o.kind === "bound") continue;
-    const cx = o.x + o.w / 2 + ox;
-    const cz = o.z + o.d / 2 + oz;
-    if (o.kind === "building") {
-      const h = o.height || 10;
-      const wallMat = gfx.mats.bldgVariants[bldgIdx++ % gfx.mats.bldgVariants.length];
-      const bm = makeTexturedBuildingMesh(o.w, h, o.d, wallMat, gfx.mats.bldgRoof);
-      bm.position.set(cx, h / 2, cz);
-      g.add(bm);
-      const low = heightAt(o.x + ox), rise = heightAt(o.x + o.w + ox) - low;
-      if (rise > 0.05) { // terrace wall under a building on a slope
-        const base = box(g, o.w, rise, o.d, cx, -rise / 2, cz, M.barrier);
-        base.userData.isPlinth = true;
-      }
-
-      const edges = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(o.w, h, o.d)), lineCyan);
-      edges.position.set(cx, h / 2, cz);
-      g.add(edges);
-
-      const odd = (Math.round(o.x + o.z) & 1);
-      const bandMat = odd ? M.trimCyan : M.trimPurple;
-      const band = box(g, o.w + 0.08, 0.24, o.d + 0.08, cx, h * 0.72, cz, bandMat);
-      band.renderOrder = 1;
-      const crown = box(g, o.w + 0.06, 0.14, o.d + 0.06, cx, h - 0.08, cz, bandMat);
-      crown.renderOrder = 1;
-
-      const trim = odd ? 0 : 1;
-      box(g, o.w + 0.75, 0.95, o.d + 0.75, cx, h * 0.72, cz, haloMats[trim]).userData.halo = true;
-      const roof = box(g, o.w * 0.28, 0.55, o.d * 0.28, cx, h + 0.275, cz, M.darkTrim);
-      roof.userData.castShadow = true;
-      box(g, o.w * 0.14, 0.38, o.d * 0.16, cx + o.w * 0.22, h + 0.19, cz - o.d * 0.18, M.darkTrim);
-    } else if (o.kind === "barrier") {
-      const h = o.height || 0.8;
-      const br = box(g, o.w, h, o.d, cx, h / 2, cz, M.barrier);
-      br.userData.castShadow = true;
-      br.receiveShadow = true;
-    } else if (o.kind === "car") {
-      const cg = makeCarMesh(new THREE.Color(o.color || "#4fc3ff").getHex(), false);
-      cg.group.position.set(cx, 0, cz);
-      cg.group.rotation.y = o.rotY || 0;
-      g.add(cg.group);
-    }
-  }
-  return g;
-}
-
-function bayLines(parent, bay, ox, oz, mat, y) {
-  const x = bay.x + ox, z = bay.z + oz, w = bay.w, d = bay.d, t = 0.14;
-  const seg = (cx, cz, sw, sd) => groundRect(parent, cx, cz, sw, sd, y, mat);
-  if (bay.open !== "west") seg(x, z + d / 2, t, d);
-  if (bay.open !== "east") seg(x + w, z + d / 2, t, d);
-  if (bay.open !== "north") seg(x + w / 2, z, w + t, t);
-  if (bay.open !== "south") seg(x + w / 2, z + d, w + t, t);
-}
-
 let cull = null, mapAcc = 0, trafficCars = [], trafficTick = 0;
+
 function buildTraffic(wd) {
   trafficCars = [];
   if (!wd.trafficLanes || wd.kind !== "roam") return;
@@ -1246,8 +1068,9 @@ function buildTraffic(wd) {
     trafficCars.push(tc);
   });
 }
+
 function updateTraffic(dt) {
-  if (!trafficCars.length || !world) return;
+  if (!trafficCars.length || !world || !mapApi) return;
   trafficTick++;
   const ox = -world.w / 2, oz = -world.d / 2;
   const farLim = highGfx ? 175 : 110;
@@ -1255,7 +1078,6 @@ function updateTraffic(dt) {
   for (const tc of trafficCars) {
     const dx = tc.x - car.x, dz = tc.z - car.z;
     const d2 = dx * dx + dz * dz;
-    // Simplified distant AI: cars >140m away update every 4th frame with 4x dt
     const isFar = d2 > 140 * 140;
     if (isFar && (trafficTick & 3) !== 0) continue;
     const stepDt = isFar ? dt * 4 : dt;
@@ -1266,11 +1088,12 @@ function updateTraffic(dt) {
     tc.z = tc.lane.axis === "x" ? tc.lane.fixed : tc.pos;
     tc.mesh.visible = d2 < farLim2;
     if (tc.mesh.visible) {
-      const wx = tc.x + ox, wz = tc.z + oz;
-      tc.mesh.position.set(wx, heightAt(wx), wz);
+      const y = mapApi.surfaceAt(tc.x, tc.z, 0).y;
+      tc.mesh.position.set(tc.x + ox, y, tc.z + oz);
     }
   }
 }
+
 const mapEl = byId("minimap"), mapCtx = mapEl.getContext("2d");
 function updateMap(dt) {
   mapAcc += dt;
@@ -1286,14 +1109,16 @@ function loadWorld(wd) {
   if (worldGroup) scene.remove(worldGroup);
   world = wd;
   enableHills(wd.kind === "roam");
+  mapApi = createMapApi(wd);
   if (worldGroup) {
     worldGroup.traverse((obj) => {
       if (obj.geometry && typeof obj.geometry.dispose === "function") obj.geometry.dispose();
     });
   }
-  worldGroup = buildWorldScene(wd);
-  applyHills(worldGroup);
-  if (wd.kind === "roam") { addDistrict(worldGroup, wd, M); buildTraffic(wd); } else { trafficCars = []; }
+  const built = buildMapScene(wd, mapMats, (hex) => makeCarMesh(hex, false));
+  worldGroup = built.group;
+  targetFx = built.targetFx;
+  if (wd.kind === "roam") buildTraffic(wd); else trafficCars = [];
   const exclude = new Set([...trafficCars.map((t) => t.mesh), ...(targetFx ? [targetFx.fill, targetFx.pm] : [])]);
   if (wd.kind === "roam") {
     cull = makeChunkStreamer(worldGroup, wd, exclude);
@@ -1319,738 +1144,7 @@ function loadWorld(wd) {
   scene.fog.density = maxSpan < 120 ? 0.0055 : 0.0036;
 }
 
-// ---------- Sound (Real WAV RPM banks + Web Audio fallback) ----------
-const SOUND_BANKS = {
-  civic: {
-    layers: [
-      { rpm: 800, url: "./sounds/vios/rpm_800.wav" },
-      { rpm: 2000, url: "./sounds/vios/rpm_2000.wav" },
-      { rpm: 3500, url: "./sounds/vios/rpm_3500.wav" },
-      { rpm: 5500, url: "./sounds/vios/rpm_5500.wav" },
-    ],
-    start: "./sounds/civic/start.wav",
-    stop: "./sounds/civic/stop.wav",
-    gain: 0.96,
-    pitchMul: 1.10,
-  },
-  vios: {
-    layers: [
-      { rpm: 800, url: "./sounds/vios/rpm_800.wav" },
-      { rpm: 2000, url: "./sounds/vios/rpm_2000.wav" },
-      { rpm: 3500, url: "./sounds/vios/rpm_3500.wav" },
-      { rpm: 5500, url: "./sounds/vios/rpm_5500.wav" },
-    ],
-    start: "./sounds/civic/start.wav",
-    gain: 0.92,
-    startPitch: 0.92,
-  },
-  innova: {
-    layers: [
-      { rpm: 800, url: "./sounds/innova/rpm_800.wav" },
-      { rpm: 1600, url: "./sounds/innova/rpm_1600.wav" },
-      { rpm: 2400, url: "./sounds/innova/rpm_2400.wav" },
-      { rpm: 3400, url: "./sounds/innova/rpm_3400.wav" },
-      { rpm: 4400, url: "./sounds/innova/rpm_4400.wav" },
-    ],
-    start: "./sounds/innova/start.wav",
-    gain: 1.1,
-  },
-  hilux: {
-    layers: [
-      { rpm: 800, url: "./sounds/hilux/rpm_800.wav" },
-      { rpm: 1500, url: "./sounds/hilux/rpm_1500.wav" },
-      { rpm: 2300, url: "./sounds/hilux/rpm_2300.wav" },
-      { rpm: 3500, url: "./sounds/hilux/rpm_3500.wav" },
-      { rpm: 4100, url: "./sounds/hilux/rpm_4100.wav" },
-    ],
-    start: "./sounds/hilux/start.wav",
-    gain: 1.12,
-  },
-};
-
-const sound = (() => {
-  let ac = null, master = null, noiseBuf = null;
-  let muted = false;
-  try { muted = localStorage.getItem("neondrift_mute") === "1"; } catch (e) { /* ignore */ }
-
-  // Engine layer nodes. Built once in ensure().
-  let engBus = null, engGain = null, engTone = null, engDrive = null, shaper = null;
-  let sampleBus = null, sampleFilter = null;
-  let activeBankId = null, activeNodes = [], starterUntil = 0;
-  const bankCache = new Map();
-  const rawCache = new Map();
-  function prefetchUrl(url) {
-    if (!url || rawCache.has(url)) return rawCache.get(url);
-    const p = fetch(url).then((r) => (r.ok ? r.arrayBuffer() : null)).catch(() => null);
-    rawCache.set(url, p);
-    return p;
-  }
-  for (const cfg of Object.values(SOUND_BANKS)) {
-    prefetchUrl(cfg.start);
-    prefetchUrl(cfg.stop);
-  }
-  let oscs = [];                       // firing-frequency layers (fallback synth)
-  let lfo = null, lfoPitch = null, lfoAmpGain = null;
-  let exhSrc = null, exhFilt = null, exhGain = null;
-  let intakeSrc = null, intakeFilt = null, intakeGain = null;
-  let prevThrottle = 0, lastPop = -1;
-  let skidGain = null, skidFilt = null, windGain = null, windFilt = null, roadGain = null, roadFilt = null, turboOsc = null, turboGain = null;
-
-  async function decodeUrl(url) {
-    const raw = await prefetchUrl(url);
-    if (!raw) throw new Error(`Failed to fetch ${url}`);
-    return ac.decodeAudioData(raw.slice(0));
-  }
-
-  function loadBank(vehicleId) {
-    if (!ac || !SOUND_BANKS[vehicleId]) return null;
-    if (bankCache.has(vehicleId)) return bankCache.get(vehicleId);
-    const cfg = SOUND_BANKS[vehicleId];
-    const state = { ready: false, failed: false, layers: [], startBuf: null, stopBuf: null, gain: cfg.gain || 1, pitchMul: cfg.pitchMul || 1, startPitch: cfg.startPitch || 1, promise: null };
-    bankCache.set(vehicleId, state);
-    state.promise = Promise.all([
-      Promise.all(cfg.layers.map(async (l) => ({ rpm: l.rpm, buf: await decodeUrl(l.url) }))),
-      cfg.start ? decodeUrl(cfg.start).catch(() => null) : Promise.resolve(null),
-      cfg.stop ? decodeUrl(cfg.stop).catch(() => null) : Promise.resolve(null),
-    ]).then(([layers, startBuf, stopBuf]) => {
-      layers.sort((a, b) => a.rpm - b.rpm);
-      state.layers = layers;
-      state.startBuf = startBuf;
-      state.stopBuf = stopBuf;
-      state.ready = layers.length > 0;
-    }).catch(() => {
-      state.failed = true;
-    });
-    return state;
-  }
-
-  function activateBankNodes(vehicleId, state) {
-    if (activeBankId === vehicleId && activeNodes.length) return;
-    for (const n of activeNodes) {
-      try { n.src.stop(); } catch (e) { /* ignore */ }
-      try { n.src.disconnect(); n.gain.disconnect(); } catch (e) { /* ignore */ }
-    }
-    activeNodes = [];
-    activeBankId = vehicleId;
-    for (const l of state.layers) {
-      const src = ac.createBufferSource();
-      src.buffer = l.buf;
-      src.loop = true;
-      const gain = ac.createGain();
-      gain.gain.value = 0;
-      src.connect(gain);
-      gain.connect(sampleFilter);
-      src.start();
-      activeNodes.push({ rpm: l.rpm, src, gain });
-    }
-  }
-
-  function makeNoise(sec) {
-    const buf = ac.createBuffer(1, Math.floor(ac.sampleRate * sec), ac.sampleRate);
-    const d = buf.getChannelData(0);
-    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-    return buf;
-  }
-
-  // Soft clipping curve. More drive = rougher note under throttle.
-  function makeShaper() {
-    const n = 1024, curve = new Float32Array(n);
-    for (let i = 0; i < n; i++) {
-      const x = (i / (n - 1)) * 2 - 1;
-      curve[i] = Math.tanh(2.2 * x) * 0.85;
-    }
-    const ws = ac.createWaveShaper();
-    ws.curve = curve;
-    ws.oversample = "2x";
-    return ws;
-  }
-
-  const LOOP_RPM = 3000;
-  function makeEngineLoop() {
-    const rate = ac.sampleRate;
-    const fire = Math.round(rate / (LOOP_RPM / 30)); // samples between firings
-    const count = 32; // 8 full engine cycles
-    const buf = ac.createBuffer(1, fire * count, rate);
-    const d = buf.getChannelData(0);
-    const cyl = [1, 0.82, 0.93, 0.76]; // cylinders are never exactly equal
-    for (let n = 0; n < count; n++) {
-      const amp = cyl[n % 4] * (0.9 + Math.random() * 0.2);
-      for (let i = 0; i < fire * 3; i++) {
-        const x = i / rate;
-        // Bright inline-4 Honda B16/D16 harmonic signature: crisp 2nd/3rd/4th overtones & stainless exhaust rasp
-        const thump = Math.sin(2 * Math.PI * 122 * x) * Math.exp(-x * 185) * 0.85;
-        const bark = Math.sin(2 * Math.PI * 315 * x) * Math.exp(-x * 290) * 0.65;
-        const rasp = Math.sin(2 * Math.PI * 560 * x) * Math.exp(-x * 390) * 0.42;
-        const zing = Math.sin(2 * Math.PI * 820 * x) * Math.exp(-x * 520) * 0.22;
-        const crack = (Math.random() * 2 - 1) * Math.exp(-x * 520) * 0.32;
-        d[(n * fire + i) % d.length] += amp * (thump + bark + rasp + zing + crack);
-      }
-    }
-    let peak = 0;
-    for (let i = 0; i < d.length; i++) peak = Math.max(peak, Math.abs(d[i]));
-    for (let i = 0; i < d.length; i++) d[i] *= 0.8 / peak;
-    return buf;
-  }
-
-  function ensure() {
-    if (ac) return true;
-    const AC = window.AudioContext || window.webkitAudioContext;
-    if (!AC) return false;
-    try { ac = new AC(); } catch (e) { ac = null; return false; }
-    master = ac.createGain();
-    master.gain.value = muted ? 0 : 0.8;
-    master.connect(ac.destination);
-
-    // 4-cylinder 4-stroke firing frequency = RPM / 30 (800 rpm -> 27 Hz, 6500 -> 217 Hz).
-    // Small speakers cannot play the low notes, so add layers at 1x, 2x, 4x and 6x.
-    engBus = ac.createGain();
-    engBus.gain.value = 0;
-    engBus.connect(master);
-    sampleBus = ac.createGain();
-    sampleBus.gain.value = 0;
-    sampleBus.connect(engBus);
-    sampleFilter = ac.createBiquadFilter();
-    sampleFilter.type = "lowpass";
-    sampleFilter.frequency.value = 6500;
-    sampleFilter.Q.value = 0.7;
-    sampleFilter.connect(sampleBus);
-    engGain = ac.createGain();
-    engGain.gain.value = 0;
-    engTone = ac.createBiquadFilter();
-    engTone.type = "lowpass";
-    engTone.frequency.value = 400;
-    engTone.Q.value = 0.9;
-    engDrive = ac.createGain();
-    engDrive.gain.value = 1;
-    shaper = makeShaper();
-    // Looped firing pulses, one per cylinder, instead of steady tones.
-    const src = ac.createBufferSource();
-    src.buffer = makeEngineLoop();
-    src.loop = true;
-    src.playbackRate.value = 800 / LOOP_RPM;
-    // Two fixed resonances act like the exhaust pipe and muffler.
-    const pipe = ac.createBiquadFilter();
-    pipe.type = "peaking";
-    pipe.frequency.value = 110;
-    pipe.Q.value = 1.4;
-    pipe.gain.value = 7;
-    const muffler = ac.createBiquadFilter();
-    muffler.type = "peaking";
-    muffler.frequency.value = 320;
-    muffler.Q.value = 1.1;
-    muffler.gain.value = 5;
-    src.connect(pipe);
-    pipe.connect(muffler);
-    muffler.connect(engDrive);
-    engDrive.connect(shaper);
-    shaper.connect(engTone);
-    engTone.connect(engGain);
-    engGain.connect(engBus);
-    src.start();
-    oscs.push({ o: src });
-
-    // Slightly uneven idle: slow pitch and level wobble, strong at idle only.
-    lfo = ac.createOscillator();
-    lfo.type = "sine";
-    lfo.frequency.value = 6.3;
-    lfoPitch = ac.createGain();
-    lfoPitch.gain.value = 0;
-    lfoAmpGain = ac.createGain();
-    lfoAmpGain.gain.value = 0;
-    lfo.connect(lfoPitch);
-    lfo.connect(lfoAmpGain);
-    for (const { o } of oscs) lfoPitch.connect(o.detune);
-    lfoAmpGain.connect(engGain.gain);
-    lfo.start();
-    const lfo2 = ac.createOscillator();
-    lfo2.type = "sine";
-    lfo2.frequency.value = 2.7;
-    const lfo2g = ac.createGain();
-    lfo2g.gain.value = 0.5;
-    lfo2.connect(lfo2g);
-    lfo2g.connect(lfoAmpGain);
-    lfo2.start();
-
-    noiseBuf = makeNoise(0.4);
-    // Exhaust rumble: low-passed noise.
-    exhSrc = ac.createBufferSource();
-    exhSrc.buffer = noiseBuf;
-    exhSrc.loop = true;
-    exhFilt = ac.createBiquadFilter();
-    exhFilt.type = "lowpass";
-    exhFilt.frequency.value = 180;
-    exhFilt.Q.value = 0.7;
-    exhGain = ac.createGain();
-    exhGain.gain.value = 0;
-    exhSrc.connect(exhFilt);
-    exhFilt.connect(exhGain);
-    exhGain.connect(engBus);
-    exhSrc.start();
-    // Intake noise: band-passed noise, follows throttle.
-    intakeSrc = ac.createBufferSource();
-    intakeSrc.buffer = noiseBuf;
-    intakeSrc.loop = true;
-    intakeSrc.playbackRate.value = 1.31;
-    intakeFilt = ac.createBiquadFilter();
-    intakeFilt.type = "bandpass";
-    intakeFilt.frequency.value = 900;
-    intakeFilt.Q.value = 0.8;
-    intakeGain = ac.createGain();
-    intakeGain.gain.value = 0;
-    intakeSrc.connect(intakeFilt);
-    intakeFilt.connect(intakeGain);
-    intakeGain.connect(engBus);
-    intakeSrc.start();
-    // Subtle turbo spool whistle for diesel engines (Innova / Hilux)
-    turboOsc = ac.createOscillator();
-    turboOsc.type = "sine";
-    turboOsc.frequency.value = 1400;
-    turboGain = ac.createGain();
-    turboGain.gain.value = 0;
-    turboOsc.connect(turboGain);
-    turboGain.connect(master);
-    turboOsc.start();
-    for (const id of Object.keys(SOUND_BANKS)) loadBank(id);
-    return true;
-  }
-
-  function wake() {
-    if (!ensure()) return;
-    if (ac.state === "suspended") ac.resume().catch(() => {});
-  }
-
-  function setMuted(m) {
-    muted = m;
-    try { localStorage.setItem("neondrift_mute", m ? "1" : "0"); } catch (e) { /* ignore */ }
-    if (master) master.gain.setTargetAtTime(m ? 0 : 0.8, ac.currentTime, 0.02);
-  }
-
-  // Soft exhaust pop. Routed through engBus so pause stops it too.
-  function pop(at, level) {
-    const src = ac.createBufferSource();
-    src.buffer = noiseBuf;
-    src.playbackRate.value = 0.6 + Math.random() * 0.5;
-    const f = ac.createBiquadFilter();
-    f.type = "lowpass";
-    f.frequency.value = 260 + Math.random() * 320;
-    const g = ac.createGain();
-    g.gain.setValueAtTime(0.0001, at);
-    g.gain.exponentialRampToValueAtTime(level, at + 0.006);
-    g.gain.exponentialRampToValueAtTime(0.0001, at + 0.09);
-    src.connect(f);
-    f.connect(g);
-    g.connect(engBus);
-    src.start(at);
-    src.stop(at + 0.11);
-    const o = ac.createOscillator();
-    o.type = "sine";
-    o.frequency.setValueAtTime(120, at);
-    o.frequency.exponentialRampToValueAtTime(55, at + 0.07);
-    const og = ac.createGain();
-    og.gain.setValueAtTime(0.0001, at);
-    og.gain.exponentialRampToValueAtTime(level * 0.8, at + 0.008);
-    og.gain.exponentialRampToValueAtTime(0.0001, at + 0.1);
-    o.connect(og);
-    og.connect(engBus);
-    o.start(at);
-    o.stop(at + 0.12);
-  }
-
-  function setEngine(rpm, active, throttle, vehicleId = "civic", inCar = false) {
-    if (!ac) return;
-    const spec = getVehicle(vehicleId);
-    const isDiesel = spec.fuel === "diesel";
-    const t = ac.currentTime;
-    const ratio = Math.min(1, Math.max(0, (rpm - spec.idleRpm) / (spec.redline - spec.idleRpm)));
-    const thr = active ? Math.min(1, Math.max(0, throttle)) : 0;
-
-    const bank = loadBank(vehicleId);
-    const useReal = !!(bank && bank.ready);
-    if (useReal) {
-      activateBankNodes(vehicleId, bank);
-      const n = activeNodes.length;
-      let lo = 0, hi = 0, blend = 0;
-      if (n > 1) {
-        if (rpm <= activeNodes[0].rpm) {
-          lo = hi = 0;
-        } else if (rpm >= activeNodes[n - 1].rpm) {
-          lo = hi = n - 1;
-        } else {
-          for (let i = 0; i < n - 1; i++) {
-            if (rpm >= activeNodes[i].rpm && rpm <= activeNodes[i + 1].rpm) {
-              lo = i; hi = i + 1;
-              blend = (rpm - activeNodes[i].rpm) / Math.max(1, activeNodes[i + 1].rpm - activeNodes[i].rpm);
-              break;
-            }
-          }
-        }
-      }
-      const vtecBoost = !isDiesel && spec.vtec && active && thr > 0.2 ? Math.min(1, Math.max(0, (rpm - 4700) / 700)) : 0;
-      const pitchMul = (bank.pitchMul || 1) * (1 + vtecBoost * 0.07);
-      for (let i = 0; i < n; i++) {
-        const node = activeNodes[i];
-        const rate = Math.min(2.15, Math.max(0.45, (rpm / node.rpm) * pitchMul));
-        node.src.playbackRate.setTargetAtTime(rate, t, 0.02);
-        let w = 0;
-        if (lo === hi) w = i === lo ? 1 : 0;
-        else if (i === lo) w = Math.cos(blend * Math.PI * 0.5);
-        else if (i === hi) w = Math.sin(blend * Math.PI * 0.5);
-        node.gain.gain.setTargetAtTime(w, t, 0.03);
-      }
-      let lvl = active ? (0.34 + ratio * 0.28 + thr * 0.34) * bank.gain : 0;
-      if (t < starterUntil) {
-        const fade = Math.max(0, Math.min(1, 1 - (starterUntil - t) / 0.6));
-        lvl *= fade;
-      }
-      let tc = 0.04;
-      if (active && rpm > spec.redline - 120) {
-        const sq = Math.sin(t * Math.PI * 2 * 11) > 0 ? 1 : 0;
-        lvl *= 0.55 + 0.45 * sq;
-        tc = 0.012;
-      }
-      const maxFreq = inCar ? 2600 : 7500;
-      sampleFilter.frequency.setTargetAtTime((inCar ? 1100 : 2200) + ratio * (maxFreq * 0.55) + thr * (maxFreq * 0.35), t, 0.04);
-      sampleBus.gain.setTargetAtTime(lvl, t, tc);
-    } else if (sampleBus) {
-      sampleBus.gain.setTargetAtTime(0, t, 0.03);
-    }
-
-    // Diesel playback pitch is deeper & punchier than gas inline-4 (fallback synth when WAVs are loading)
-    const pitchScale = isDiesel ? 0.72 : (spec.vtec ? 1.0 : 0.92);
-    for (const { o } of oscs) o.playbackRate.setTargetAtTime(Math.max(0.2, (rpm / LOOP_RPM) * pitchScale), t, 0.018);
-
-    const vtec = !isDiesel && spec.vtec && active && thr > 0.25 ? Math.min(1, Math.max(0, (rpm - 4700) / 550)) : 0;
-    const synthMix = useReal ? 0 : 1;
-    if (isDiesel) {
-      // Deep turbodiesel knock + low-end growl
-      engTone.frequency.setTargetAtTime(190 + ratio * 620 + thr * 420, t, 0.05);
-      engDrive.gain.setTargetAtTime(1.05 + thr * 0.85 + ratio * 0.15, t, 0.05);
-      exhFilt.frequency.setTargetAtTime(110 + ratio * 240 + thr * 210, t, 0.06);
-      exhGain.gain.setTargetAtTime(active ? (0.07 + ratio * 0.06 + thr * 0.1) * synthMix : 0, t, 0.06);
-      intakeFilt.frequency.setTargetAtTime(520 + ratio * 980 + thr * 420, t, 0.05);
-      intakeGain.gain.setTargetAtTime(active ? thr * (0.04 + ratio * 0.07) * synthMix : 0, t, 0.06);
-    } else {
-      engTone.frequency.setTargetAtTime((spec.vtec ? 340 : 280) + ratio * (spec.vtec ? 1950 : 1450) + thr * 980 + vtec * 1350, t, 0.04);
-      engDrive.gain.setTargetAtTime(0.7 + thr * 0.9 + ratio * 0.25 + vtec * 0.55, t, 0.04);
-      exhFilt.frequency.setTargetAtTime(175 + ratio * 440 + thr * 300 + vtec * 380, t, 0.05);
-      const overrun = active && thr < 0.05 && rpm > 2200;
-      exhGain.gain.setTargetAtTime(active ? (0.055 + ratio * 0.08 + thr * 0.1 + vtec * 0.04 + (overrun ? 0.05 : 0)) * synthMix : 0, t, 0.05);
-      if (spec.vtec && overrun && rpm > 3000 && t - lastPop > 0.22 && Math.random() < 0.06) {
-        lastPop = t;
-        pop(t + 0.02, 0.05 + Math.random() * 0.08);
-      }
-      intakeFilt.frequency.setTargetAtTime(860 + ratio * 2000 + thr * 600 + vtec * 950, t, 0.04);
-      intakeGain.gain.setTargetAtTime(active ? thr * (0.055 + ratio * 0.11 + vtec * 0.09) * synthMix : 0, t, 0.05);
-    }
-    if (turboGain && turboOsc) {
-      const spool = isDiesel && active ? Math.max(0, (rpm - 1400) / (spec.redline - 1400)) * thr : 0;
-      turboOsc.frequency.setTargetAtTime(1400 + spool * 1750, t, 0.08);
-      turboGain.gain.setTargetAtTime(spool * 0.026, t, 0.09);
-    }
-
-    const idle = active ? 1 - ratio : 0;
-    lfoPitch.gain.setTargetAtTime((isDiesel ? 10 : 2) + idle * (isDiesel ? 36 : 22), t, 0.08);
-    lfoAmpGain.gain.setTargetAtTime(idle * (isDiesel ? 0.065 : 0.04) * synthMix, t, 0.08);
-
-    let lvl = active ? (0.05 + ratio * 0.075 + thr * 0.075) * synthMix : 0;
-    let tc = 0.06;
-    if (active && rpm > spec.redline - 120) {
-      const sq = Math.sin(t * Math.PI * 2 * 11) > 0 ? 1 : 0;
-      lvl *= 0.55 + 0.45 * sq;
-      tc = 0.012;
-    }
-    engGain.gain.setTargetAtTime(lvl * 2.5, t, tc);
-    engBus.gain.setTargetAtTime(active ? 1 : 0, t, 0.03);
-
-    // Soft exhaust pops when lifting off at high RPM.
-    if (active && prevThrottle > 0.35 && thr < 0.05 && rpm > 4200 && t - lastPop > 0.7) {
-      lastPop = t;
-      const count = 1 + Math.floor(Math.random() * 3);
-      let at = t + 0.05;
-      for (let i = 0; i < count; i++) {
-        at += 0.04 + Math.random() * 0.09;
-        pop(at, 0.16 + Math.random() * 0.14);
-      }
-    }
-    prevThrottle = thr;
-  }
-
-  // Stop all engine sounds at once (pause, hidden tab, menu).
-  function stop() {
-    if (!ac) return;
-    const t = ac.currentTime;
-    if (engBus) engBus.gain.setTargetAtTime(0, t, 0.02);
-    if (engGain) engGain.gain.setTargetAtTime(0, t, 0.04);
-    if (exhGain) exhGain.gain.setTargetAtTime(0, t, 0.04);
-    if (intakeGain) intakeGain.gain.setTargetAtTime(0, t, 0.04);
-    if (skidGain) skidGain.gain.setTargetAtTime(0, t, 0.04);
-    if (windGain) windGain.gain.setTargetAtTime(0, t, 0.06);
-    if (roadGain) roadGain.gain.setTargetAtTime(0, t, 0.05);
-    prevThrottle = 0;
-  }
-
-  // Tyre squeal: looped noise through a narrow filter, made once.
-  function setSkid(amount) {
-    if (!ac) return;
-    if (!skidGain) {
-      if (amount <= 0) return;
-      const src = ac.createBufferSource();
-      src.buffer = noiseBuf;
-      src.loop = true;
-      skidFilt = ac.createBiquadFilter();
-      skidFilt.type = "bandpass";
-      skidFilt.Q.value = 14;
-      skidGain = ac.createGain();
-      skidGain.gain.value = 0;
-      src.connect(skidFilt);
-      skidFilt.connect(skidGain);
-      skidGain.connect(master);
-      src.start();
-    }
-    const t = ac.currentTime;
-    skidFilt.frequency.setTargetAtTime(1100 + amount * 350, t, 0.05);
-    skidGain.gain.setTargetAtTime(amount > 0.02 ? 0.12 + amount * 0.3 : 0, t, 0.05);
-  }
-
-  function collision() {
-    wake();
-    if (!ac) return;
-    const t = ac.currentTime;
-    const src = ac.createBufferSource();
-    src.buffer = noiseBuf;
-    const f = ac.createBiquadFilter();
-    f.type = "lowpass";
-    f.frequency.setValueAtTime(900, t);
-    f.frequency.exponentialRampToValueAtTime(120, t + 0.22);
-    const ng = ac.createGain();
-    ng.gain.setValueAtTime(0.85, t);
-    ng.gain.exponentialRampToValueAtTime(0.001, t + 0.28);
-    src.connect(f);
-    f.connect(ng);
-    ng.connect(master);
-    src.start(t);
-    src.stop(t + 0.3);
-
-    const o = ac.createOscillator();
-    o.type = "sine";
-    o.frequency.setValueAtTime(110, t);
-    o.frequency.exponentialRampToValueAtTime(38, t + 0.2);
-    const og = ac.createGain();
-    og.gain.setValueAtTime(0.65, t);
-    og.gain.exponentialRampToValueAtTime(0.001, t + 0.24);
-    o.connect(og);
-    og.connect(master);
-    o.start(t);
-    o.stop(t + 0.26);
-  }
-
-  function success() {
-    wake();
-    if (!ac) return;
-    const t0 = ac.currentTime + 0.02;
-    [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => {
-      const t = t0 + i * 0.09;
-      const o = ac.createOscillator();
-      o.type = "triangle";
-      o.frequency.value = f;
-      const g = ac.createGain();
-      g.gain.setValueAtTime(0.0001, t);
-      g.gain.exponentialRampToValueAtTime(0.26, t + 0.02);
-      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.42);
-      o.connect(g);
-      g.connect(master);
-      o.start(t);
-      o.stop(t + 0.46);
-    });
-  }
-
-  // One soft exhaust pop now (used for the launch control limiter pops).
-  function popNow(level) {
-    if (!ac || !engBus) return;
-    pop(ac.currentTime + 0.01, level || 0.18);
-  }
-
-  function grind() {
-    wake();
-    if (!ac) return;
-    const t = ac.currentTime;
-    const o = ac.createOscillator();
-    o.type = "sawtooth";
-    o.frequency.setValueAtTime(145, t);
-    o.frequency.linearRampToValueAtTime(92, t + 0.16);
-    const f = ac.createBiquadFilter();
-    f.type = "bandpass";
-    f.frequency.setValueAtTime(540, t);
-    f.Q.value = 3.2;
-    const g = ac.createGain();
-    g.gain.setValueAtTime(0.32, t);
-    g.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
-    o.connect(f);
-    f.connect(g);
-    g.connect(master);
-    o.start(t);
-    o.stop(t + 0.24);
-    const ns = ac.createBufferSource();
-    ns.buffer = noiseBuf;
-    const nf = ac.createBiquadFilter();
-    nf.type = "highpass";
-    nf.frequency.value = 1100;
-    const ng = ac.createGain();
-    ng.gain.setValueAtTime(0.22, t);
-    ng.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
-    ns.connect(nf);
-    nf.connect(ng);
-    ng.connect(master);
-    ns.start(t);
-    ns.stop(t + 0.2);
-  }
-  function playStartBuf(bank) {
-    const src = ac.createBufferSource();
-    src.buffer = bank.startBuf;
-    if (bank.startPitch && bank.startPitch !== 1) src.playbackRate.value = bank.startPitch;
-    else if (bank.pitchMul && bank.pitchMul !== 1) src.playbackRate.value = 1 + (bank.pitchMul - 1) * 0.5;
-    const g = ac.createGain();
-    g.gain.value = 0.58;
-    src.connect(g);
-    g.connect(master);
-    src.start();
-    starterUntil = ac.currentTime + Math.min(1.6, bank.startBuf.duration * 0.45);
-  }
-  function starter(vehicleId = "civic") {
-    wake();
-    if (!ac) return;
-    const bank = loadBank(vehicleId);
-    if (bank && bank.startBuf) {
-      playStartBuf(bank);
-      return;
-    }
-    if (bank && bank.promise && !bank.failed) {
-      bank.promise.then(() => { if (bank.startBuf) playStartBuf(bank); });
-      return;
-    }
-    const t = ac.currentTime;
-    // Starter motor cranking (~0.95s rhythmic chug-chug-chug)
-    const o = ac.createOscillator();
-    o.type = "sawtooth";
-    const f = ac.createBiquadFilter();
-    f.type = "bandpass";
-    f.frequency.setValueAtTime(340, t);
-    f.Q.value = 2.4;
-    const g = ac.createGain();
-    g.gain.setValueAtTime(0.001, t);
-    for (let i = 0; i < 6; i++) {
-      const s = t + i * 0.155;
-      g.gain.setValueAtTime(0.24, s);
-      g.gain.exponentialRampToValueAtTime(0.04, s + 0.11);
-      o.frequency.setValueAtTime(98 + i * 4, s);
-      o.frequency.linearRampToValueAtTime(126 + i * 6, s + 0.1);
-    }
-    // Catch flare thump at ~0.95s
-    o.frequency.setValueAtTime(75, t + 0.94);
-    o.frequency.exponentialRampToValueAtTime(165, t + 1.12);
-    o.frequency.exponentialRampToValueAtTime(92, t + 1.42);
-    g.gain.setValueAtTime(0.34, t + 0.94);
-    g.gain.exponentialRampToValueAtTime(0.001, t + 1.45);
-    o.connect(f);
-    f.connect(g);
-    g.connect(master);
-    o.start(t);
-    o.stop(t + 1.48);
-  }
-  function shutdown(vehicleId = "civic") {
-    wake();
-    if (!ac) return;
-    const bank = loadBank(vehicleId);
-    if (bank && bank.stopBuf) {
-      const src = ac.createBufferSource();
-      src.buffer = bank.stopBuf;
-      const g = ac.createGain();
-      g.gain.value = 0.72;
-      src.connect(g);
-      g.connect(master);
-      src.start();
-      return;
-    }
-    const t = ac.currentTime;
-    const o = ac.createOscillator();
-    o.type = "triangle";
-    o.frequency.setValueAtTime(120, t);
-    o.frequency.exponentialRampToValueAtTime(28, t + 0.42);
-    const g = ac.createGain();
-    g.gain.setValueAtTime(0.28, t);
-    g.gain.exponentialRampToValueAtTime(0.001, t + 0.45);
-    o.connect(g);
-    g.connect(master);
-    o.start(t);
-    o.stop(t + 0.48);
-  }
-  function stall() {
-    wake();
-    if (!ac) return;
-    const t = ac.currentTime;
-    const o = ac.createOscillator();
-    o.type = "sawtooth";
-    o.frequency.setValueAtTime(105, t);
-    o.frequency.setValueAtTime(72, t + 0.08);
-    o.frequency.exponentialRampToValueAtTime(24, t + 0.28);
-    const f = ac.createBiquadFilter();
-    f.type = "lowpass";
-    f.frequency.value = 320;
-    const g = ac.createGain();
-    g.gain.setValueAtTime(0.38, t);
-    g.gain.exponentialRampToValueAtTime(0.001, t + 0.3);
-    o.connect(f);
-    f.connect(g);
-    g.connect(master);
-    o.start(t);
-    o.stop(t + 0.32);
-  }
-  // Wind rush & tyre/road hum (created lazily once; silenced automatically when paused or airborne).
-  function setRoadWind(speedMs, inCar, onGround) {
-    if (!ac || !noiseBuf) return;
-    const spd = Math.max(0, Math.abs(speedMs));
-    if (!windGain && spd > 2) {
-      const ws = ac.createBufferSource();
-      ws.buffer = noiseBuf; ws.loop = true;
-      windFilt = ac.createBiquadFilter();
-      windFilt.type = "bandpass"; windFilt.Q.value = 1.6;
-      windGain = ac.createGain(); windGain.gain.value = 0;
-      ws.connect(windFilt); windFilt.connect(windGain); windGain.connect(master);
-      ws.start();
-
-      const rs = ac.createBufferSource();
-      rs.buffer = noiseBuf; rs.loop = true;
-      roadFilt = ac.createBiquadFilter();
-      roadFilt.type = "lowpass"; roadFilt.Q.value = 0.9;
-      roadGain = ac.createGain(); roadGain.gain.value = 0;
-      rs.connect(roadFilt); roadFilt.connect(roadGain); roadGain.connect(master);
-      rs.start();
-    }
-    if (!windGain) return;
-    const t = ac.currentTime;
-    const k = Math.min(1, spd / 42);
-    const cabin = inCar ? 0.62 : 1.0;
-    windFilt.frequency.setTargetAtTime(240 + k * 920, t, 0.08);
-    windGain.gain.setTargetAtTime(k * k * 0.24 * cabin, t, 0.08);
-    roadFilt.frequency.setTargetAtTime(140 + k * 240, t, 0.08);
-    roadGain.gain.setTargetAtTime(onGround ? k * 0.19 * (inCar ? 0.8 : 1.0) : 0, t, 0.06);
-  }
-  function shiftClunk() {
-    wake();
-    if (!ac) return;
-    const t = ac.currentTime;
-    const o = ac.createOscillator();
-    o.type = "triangle";
-    o.frequency.setValueAtTime(165, t);
-    o.frequency.exponentialRampToValueAtTime(52, t + 0.065);
-    const g = ac.createGain();
-    g.gain.setValueAtTime(0.24, t);
-    g.gain.exponentialRampToValueAtTime(0.001, t + 0.08);
-    o.connect(g); g.connect(master);
-    o.start(t); o.stop(t + 0.09);
-  }
-  return { wake, setMuted, isMuted: () => muted, setEngine, setSkid, setRoadWind, shiftClunk, stop, collision, success, pop: popNow, grind, starter, shutdown, stall };
-})();
+const sound = createSound();
 
 // ---------- Progress ----------
 const STORE_KEY = "neondrift_3d_v1";
@@ -2409,31 +1503,20 @@ function toggleTransmission() {
 
 // ---------- Update ----------
 function update(dt) {
-  const flying = car.air;
-  car.air = null; // read the real ground first
-  const under = carGround();
-  car.air = flying;
-  if (world.kind === "roam" && !inGarage(car.x, car.z)) {
-    const landed = fly(car, under, dt);
-    if (landed > 1.2) { // the springs take the hit
-      sus.heave.v -= Math.min(1.4, landed * 0.24);
-      sus.pitch.v += Math.min(0.5, landed * 0.06);
-      game.shake = Math.min(0.25, landed * 0.03);
-      if (landed > 3) sound.collision();
-    }
-    if (car.air) under.y = car.air.y;
-    under.sx = car.tilt;
-  } else car.air = null;
-  car.y = under.y;
-  car.grade = under.sx * Math.sin(car.h);
-  setCarLevel(world.kind === "roam" && inGarage(car.x, car.z) ? car.y : 0);
   game.hitCooldown = Math.max(0, game.hitCooldown - dt);
   game.sparkCooldown = Math.max(0, (game.sparkCooldown || 0) - dt);
 
   input.axis = tilt.on ? tilt.axis : (steerMode !== "buttons" && Math.abs(uiSteerAxis) > 0.01) ? uiSteerAxis : view.mouse ? mouseAxis : 0;
   const prevGrind = car.grindEvent || 0;
   const prevJerk = car.jerkEvent || 0;
-  stepCar(car, input, dt);
+  const stepRes = stepCar(car, input, dt, mapApi);
+  setCarLevel(world.kind === "roam" && inGarage(car.x, car.z) ? car.y : 0);
+  if (stepRes && stepRes.landed > 1.2) {
+    sus.heave.v -= Math.min(1.4, stepRes.landed * 0.24);
+    sus.pitch.v += Math.min(0.5, stepRes.landed * 0.06);
+    game.shake = Math.min(0.25, stepRes.landed * 0.03);
+    if (stepRes.landed > 3) sound.collision();
+  }
   if ((car.grindEvent || 0) > prevGrind + 0.05) { sound.grind(); flashGrind(); }
   if (car.ignEvent === "stall") { sound.stall(); car.ignEvent = ""; syncIgnBtn(); }
   else if (car.ignEvent === "start") { sound.starter(car.vehicleId); car.ignEvent = ""; syncIgnBtn(); }
@@ -2468,7 +1551,7 @@ function update(dt) {
       game.shake = Math.max(game.shake, car.shudder * 0.055);
     }
   }
-  const hit = resolveCollisions(car, world);
+  const hit = resolveCollisions(car, mapApi ? mapApi.obstaclesNear(car.x, car.z, 4) : world.obstacles);
   if (hit) {
     game.lastImpact = hit.impact;
     if (hit.impact > 0.4 && game.sparkCooldown <= 0) {
@@ -2566,11 +1649,12 @@ function clampChase(from, to) {
   if (len < 1e-4) return to;
   _dir.divideScalar(len);
   let best = 1;
-  for (const o of queryObstacles(world, car.x, car.z, 20)) {
+  for (const o of (mapApi ? mapApi.obstaclesNear(car.x, car.z, 20) : [])) {
     if (o.kind !== "building" && o.kind !== "barrier" && o.kind !== "house") continue;
     const x0 = o.x - world.w / 2 - 0.55, z0 = o.z - world.d / 2 - 0.55;
+    const groundY = mapApi ? mapApi.surfaceAt(o.x + o.w, o.z, 0).y : 0;
     const t = rayBox(from.x, from.y, from.z, _dir.x, _dir.y, _dir.z,
-      x0, 0, z0, x0 + o.w + 1.1, heightAt(x0 + o.w) + (o.height || 3) + 0.9, z0 + o.d + 1.1);
+      x0, 0, z0, x0 + o.w + 1.1, groundY + (o.height || 3) + 0.9, z0 + o.d + 1.1);
     if (t != null && t < best) best = t;
   }
   if (best < 1) {
@@ -2647,7 +1731,7 @@ function updateCamera(dt) {
     wp.z + Math.cos(a) * horiz,
   );
   clampChase(_target, _desired);
-  _desired.y = Math.max(_desired.y, heightAt(_desired.x) + 0.5);
+  _desired.y = Math.max(_desired.y, (mapApi ? mapApi.surfaceAt(_desired.x + world.w / 2, _desired.z + world.d / 2, 0).y : 0) + 0.5);
   if (world.kind === "roam" && inGarage(renderPose.x, renderPose.z) && gy < 2 * G.h - 0.5) _desired.y = Math.min(_desired.y, gy + 2.7);
   // Lock chase distance to _desired (no speed-dependent lerp lag / mobile jitter)
   if (snapCam || chasePointers.size === 0) {
@@ -3291,7 +2375,7 @@ function useModel(id) {
   if (glb) { sprung.remove(glb.body); player.group.remove(glb.wheels); }
   glb = null; glbId = id;
   loadBox.hidden = true;
-  if (!MODELS[id]) return;
+  if (!getVehicle(id).model) return;
   const name = getVehicle(id).short, text = loadBox.firstChild, bar = loadBox.lastChild;
   text.textContent = `Loading ${name}`; bar.hidden = false; bar.value = 0; loadBox.hidden = false;
   loadCar(id, player, (f) => { bar.value = f; }).then((m) => {
@@ -3307,7 +2391,7 @@ function useModel(id) {
   });
 }
 // Taller cars seat the driver higher: cabin, hood and eye rise together.
-function seatRise() { return { innova: 0.18, hilux: 0.26 }[car.vehicleId] || 0; }
+function seatRise() { return getVehicle(car.vehicleId).seatRise || 0; }
 const hoodY = player.hood.position.y;
 const updateLights = makeLights({
   player, night: () => TOD_PRESETS[todIdx].glow > 0,
@@ -3366,7 +2450,7 @@ function applyVehicle(id) {
   cockpit?.setVehicle?.(spec.id);
   snapPose();
   try { localStorage.setItem("neondrift_car", spec.id); } catch (e) { /* ignore */ }
-  if (glbId !== spec.id || (!glb && MODELS[spec.id])) useModel(spec.id);
+  if (glbId !== spec.id || (!glb && spec.model)) useModel(spec.id);
   paintCar();
 }
 function cycleVehicle() {
@@ -3459,7 +2543,7 @@ window.__neondrift = {
       progress: JSON.parse(JSON.stringify(progress)),
     };
   },
-  penetration() { return penetration(car, world); },
+  penetration() { return penetration(car, world.obstacles); },
 };
 
 // ---------- Boot ----------

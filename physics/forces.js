@@ -1,0 +1,99 @@
+// Driving forces, mass/weight (weightKg), gravity, slope pull, brakes, drag, grip, and wheelspin.
+// Belongs here: longitudinal force balance. Does NOT belong here: map coordinates or Three.js.
+
+import { torqueCurve } from "./engine.js";
+
+export const GRAVITY = 9.81;        // m/s^2
+export const TYRE_GRIP = 9.2;       // m/s^2 lateral grip coasting
+export const GRIP_ON_GAS = 7.4;     // m/s^2 lateral grip under throttle
+export const GRIP_BRAKING = 10.2;   // m/s^2 lateral grip under braking
+const CREEP_SPEED = 1.7;            // m/s (~6 km/h) idle creep
+const CREEP_ACCEL = 1.2;            // m/s^2
+const HANDBRAKE_DEC = 13;           // m/s^2
+const PARK_DEC = 20;                // m/s^2
+const ROLL_DRAG = 0.35;             // m/s^2
+const AERO_DRAG = 0.0006;           // 1/m
+
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
+const moveToward = (v, t, step) => (v < t ? Math.min(t, v + step) : Math.max(t, v - step));
+
+export function stepForces(car, input, spec, gearState, surface, dt) {
+  const { fwd, rev, neutral, park, top, ratio, isCvt, isClutchMode, engage, hold, throttle, brake } = gearState;
+  const engineDead = car.engineOn === false || car.stalled;
+  const mass = spec.weightKg;
+  const vIdle = spec.idleRpm;
+  const vSpan = spec.redline - vIdle;
+
+  // Grade along heading: positive = uphill
+  car.grade = surface.slopeX * Math.sin(car.h) + surface.slopeZ * Math.cos(car.h);
+
+  // Longitudinal drive force F (N) -> acceleration a = F / weightKg
+  let driveForce = 0;
+  if (!engineDead && throttle > 0 && top > 0 && ratio < 0.999 && !hold && engage > 0.02) {
+    const baseForce = fwd ? spec.driveForceN : spec.reverseForceN;
+    const boost = car.launchRun ? 1.15 : 1;
+    const thrCurve = Math.min(1, 0.22 + 0.78 * Math.pow(throttle, 0.52));
+    driveForce = (fwd ? 1 : -1) * thrCurve * baseForce * boost * engage * torqueCurve(car.rpm, spec) * (1 - 0.5 * ratio * ratio * ratio);
+    if (fwd && isCvt) {
+      driveForce *= clamp(0.32 + ((car.cvtRatio || 2.6) - 0.58) * 0.15, 0.34, 0.68) * (1 - 0.35 * ratio);
+    } else if (fwd) {
+      driveForce *= spec.torqueMult[car.gearIdx - 1];
+      if (car.gearIdx > 2) driveForce *= car.launchRun ? 1 : 0.72 + 0.28 * clamp01((car.rpm - vIdle) / (vSpan * 0.45));
+    }
+  }
+  if (car.shiftBlip > 0 && !car.launchRun && !isCvt) driveForce *= 0.6;
+
+  let a = driveForce / mass;
+  const maxBrakeDec = spec.brakeForceN / mass;
+  const brakeDec = brake ? maxBrakeDec * car.brakeAmt : 0;
+
+  // Longitudinal weight shift & tyre traction limit
+  const drv = car.drivetrain || spec.drivetrain || "fwd";
+  const targetShift = clamp((a - brakeDec) / 9.5, -1, 1);
+  car.weightShift = (car.weightShift || 0) + (targetShift - (car.weightShift || 0)) * (1 - Math.exp(-dt * 5.2));
+  const frontLoad = clamp(0.5 - car.weightShift * 0.22, 0.28, 0.72);
+  const rearLoad = 1 - frontLoad;
+
+  const maxDriveGrip = (drv === "awd" ? 1.18 : drv === "rwd" ? (0.62 + rearLoad * 0.72) : (0.58 + frontLoad * 0.62)) * spec.gripScale * 8.4;
+  const absA = Math.abs(a);
+  if (!engineDead && absA > maxDriveGrip * 0.86) {
+    const excessSpin = clamp01((absA - maxDriveGrip * 0.86) / (maxDriveGrip * 0.58));
+    car.wheelSpin = moveToward(car.wheelSpin || 0, excessSpin * (drv === "awd" ? 0.3 : 1.0), 8 * dt);
+    a = Math.sign(a) * (maxDriveGrip * 0.86 + (absA - maxDriveGrip * 0.86) * (drv === "awd" ? 0.78 : 0.45));
+  } else {
+    car.wheelSpin = moveToward(car.wheelSpin || 0, 0, 7 * dt);
+  }
+
+  car.v += a * dt;
+  const grade = car.grade || 0;
+  car.v -= GRAVITY * grade / Math.hypot(1, grade) * dt;
+
+  // Idle creep
+  const dir = fwd ? 1 : rev ? -1 : 0;
+  const creeping = dir !== 0 && !engineDead && !brake && !input.hand && (!isClutchMode || engage > 0.12);
+  if (creeping && car.v * dir < CREEP_SPEED) car.v += dir * CREEP_ACCEL * dt;
+
+  // Brakes, handbrake, rolling/aero drag, engine braking
+  let dec;
+  if (input.hand) dec = HANDBRAKE_DEC;
+  else if (park) dec = PARK_DEC;
+  else if (brake) dec = maxBrakeDec * (0.16 + 0.84 * car.brakeAmt);
+  else if (creeping && car.v * dir <= CREEP_SPEED + 0.05) dec = 0;
+  else dec = ROLL_DRAG + AERO_DRAG * car.v * car.v;
+
+  if (!engineDead && dir !== 0 && !brake && !input.hand && car.v * dir > CREEP_SPEED + 0.05 && (!isClutchMode || engage > 0.15)) {
+    const pull = (rev ? 2.4 : isCvt ? 1.1 : [3.0, 2.2, 1.6, 1.2, 0.95, 0.78][car.gearIdx - 1]) * engage;
+    const revs = clamp01((car.rpm - vIdle) / vSpan);
+    const fade = clamp01((car.v * dir - (CREEP_SPEED + 0.05)) / 2.5);
+    const downhill = grade * dir < -0.04;
+    const drag = downhill ? Math.max(0, revs - 0.3) * (isCvt ? 1.6 : 1) : 0.35 + 0.65 * revs;
+    dec += pull * drag * fade * clamp01(1 - car.gas / 0.15);
+  }
+  car.v = moveToward(car.v, 0, dec * dt);
+
+  if (top > 0 && Math.abs(car.v) > top) car.v = moveToward(car.v, Math.sign(car.v) * top, 9 * dt);
+
+  const gripTarget = (brake ? GRIP_BRAKING : throttle > 0 ? GRIP_ON_GAS : TYRE_GRIP) * spec.gripScale;
+  car.grip = moveToward(car.grip, gripTarget, 6 * dt);
+}

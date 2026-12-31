@@ -1,0 +1,54 @@
+// Bicycle steering model, speed-dependent understeer, RWD oversteer, and position integration.
+// Belongs here: lateral dynamics & yaw. Does NOT belong here: map coordinates or Three.js.
+
+const PARK_SPEED = 20 / 3.6;    // m/s below which steering is full-lock sharp
+const UNDERSTEER_SPEED = 14;    // m/s characteristic understeer speed
+const STEER_RATE = 3.2;         // rad/s base steering speed
+
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
+const moveToward = (v, t, step) => (v < t ? Math.min(t, v + step) : Math.max(t, v - step));
+
+export function stepSteering(car, input, spec, gearState, dt) {
+  const { throttle } = gearState;
+  const drv = car.drivetrain || spec.drivetrain || "fwd";
+
+  const sIn = clamp((input.right ? -1 : 0) + (input.left ? 1 : 0) + (input.axis || 0), -1, 1);
+  const calm = 1 / (1 + Math.max(0, Math.abs(car.v) - 6) * 0.05);
+  const target = sIn * spec.maxSteer * (sIn && !input.axis ? calm : 1);
+  const unwinding = sIn === 0 || target * car.steer < 0;
+  const sr = STEER_RATE * (unwinding ? Math.max(0.75, calm) : calm) * dt;
+  car.steer = Math.abs(target - car.steer) <= sr ? target : car.steer + Math.sign(target - car.steer) * sr;
+
+  if (Math.abs(car.v) > 1e-4) {
+    const fast = Math.max(0, Math.abs(car.v) - PARK_SPEED);
+    const underMult = drv === "fwd" ? (1 + throttle * 0.65) : drv === "awd" ? (1 + throttle * 0.22) : 0.94;
+    const reach = spec.wheelbase * (1 + underMult * (fast / UNDERSTEER_SPEED) ** 2);
+    const wanted = (car.v / reach) * Math.tan(car.steer);
+    const most = car.grip / Math.abs(car.v);
+
+    let yawRate = clamp(wanted, -most, most);
+    if (drv === "rwd" && fast > 1.2 && throttle > 0.35 && car.v > 0) {
+      const slideBuild = throttle * Math.abs(car.steer) * clamp01(fast / 12) * 0.72;
+      const counter = Math.sign(car.oversteer || 0) !== 0 && Math.sign(car.steer) === -Math.sign(car.oversteer) ? 2.4 : 0;
+      const targetOver = Math.sign(car.steer || car.oversteer || 0) * slideBuild;
+      if (counter > 0) car.oversteer = moveToward(car.oversteer || 0, 0, counter * dt);
+      else car.oversteer = moveToward(car.oversteer || 0, targetOver, 1.9 * dt);
+      yawRate += car.oversteer * 0.95;
+    } else {
+      car.oversteer = moveToward(car.oversteer || 0, 0, (drv === "rwd" ? 2.2 : 4.5) * dt);
+    }
+    car.h -= yawRate * dt;
+
+    const excess = fast > 0 ? clamp((Math.abs(wanted) / most - 1.05) / 0.8, 0, 1) : 0;
+    const combinedSlip = clamp01(Math.max(excess, Math.abs(car.oversteer || 0) * 1.15, (car.wheelSpin || 0) * 0.55));
+    car.slip = moveToward(car.slip, combinedSlip, 6 * dt);
+    car.v = moveToward(car.v, 0, 2.2 * car.slip * dt);
+    car.x += Math.sin(car.h) * car.v * dt;
+    car.z += Math.cos(car.h) * car.v * dt;
+  } else {
+    car.slip = moveToward(car.slip, (car.wheelSpin || 0) * 0.5, 6 * dt);
+    car.oversteer = 0;
+  }
+  car.speedKmh = Math.abs(car.v) * 3.6;
+}
