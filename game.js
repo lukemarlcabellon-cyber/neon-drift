@@ -1325,7 +1325,7 @@ const sound = (() => {
   let exhSrc = null, exhFilt = null, exhGain = null;
   let intakeSrc = null, intakeFilt = null, intakeGain = null;
   let prevThrottle = 0, lastPop = -1;
-  let skidGain = null, skidFilt = null, turboOsc = null, turboGain = null;
+  let skidGain = null, skidFilt = null, windGain = null, windFilt = null, roadGain = null, roadFilt = null, turboOsc = null, turboGain = null;
 
   function makeNoise(sec) {
     const buf = ac.createBuffer(1, Math.floor(ac.sampleRate * sec), ac.sampleRate);
@@ -1604,6 +1604,8 @@ const sound = (() => {
     if (exhGain) exhGain.gain.setTargetAtTime(0, t, 0.04);
     if (intakeGain) intakeGain.gain.setTargetAtTime(0, t, 0.04);
     if (skidGain) skidGain.gain.setTargetAtTime(0, t, 0.04);
+    if (windGain) windGain.gain.setTargetAtTime(0, t, 0.06);
+    if (roadGain) roadGain.gain.setTargetAtTime(0, t, 0.05);
     prevThrottle = 0;
   }
 
@@ -1791,7 +1793,51 @@ const sound = (() => {
     o.start(t);
     o.stop(t + 0.32);
   }
-  return { wake, setMuted, isMuted: () => muted, setEngine, setSkid, stop, collision, success, pop: popNow, grind, starter, shutdown, stall };
+  // Wind rush & tyre/road hum (created lazily once; silenced automatically when paused or airborne).
+  function setRoadWind(speedMs, inCar, onGround) {
+    if (!ac || !noiseBuf) return;
+    const spd = Math.max(0, Math.abs(speedMs));
+    if (!windGain && spd > 2) {
+      const ws = ac.createBufferSource();
+      ws.buffer = noiseBuf; ws.loop = true;
+      windFilt = ac.createBiquadFilter();
+      windFilt.type = "bandpass"; windFilt.Q.value = 1.6;
+      windGain = ac.createGain(); windGain.gain.value = 0;
+      ws.connect(windFilt); windFilt.connect(windGain); windGain.connect(master);
+      ws.start();
+
+      const rs = ac.createBufferSource();
+      rs.buffer = noiseBuf; rs.loop = true;
+      roadFilt = ac.createBiquadFilter();
+      roadFilt.type = "lowpass"; roadFilt.Q.value = 0.9;
+      roadGain = ac.createGain(); roadGain.gain.value = 0;
+      rs.connect(roadFilt); roadFilt.connect(roadGain); roadGain.connect(master);
+      rs.start();
+    }
+    if (!windGain) return;
+    const t = ac.currentTime;
+    const k = Math.min(1, spd / 42);
+    const cabin = inCar ? 0.62 : 1.0;
+    windFilt.frequency.setTargetAtTime(240 + k * 920, t, 0.08);
+    windGain.gain.setTargetAtTime(k * k * 0.24 * cabin, t, 0.08);
+    roadFilt.frequency.setTargetAtTime(140 + k * 240, t, 0.08);
+    roadGain.gain.setTargetAtTime(onGround ? k * 0.19 * (inCar ? 0.8 : 1.0) : 0, t, 0.06);
+  }
+  function shiftClunk() {
+    wake();
+    if (!ac) return;
+    const t = ac.currentTime;
+    const o = ac.createOscillator();
+    o.type = "triangle";
+    o.frequency.setValueAtTime(165, t);
+    o.frequency.exponentialRampToValueAtTime(52, t + 0.065);
+    const g = ac.createGain();
+    g.gain.setValueAtTime(0.24, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.08);
+    o.connect(g); g.connect(master);
+    o.start(t); o.stop(t + 0.09);
+  }
+  return { wake, setMuted, isMuted: () => muted, setEngine, setSkid, setRoadWind, shiftClunk, stop, collision, success, pop: popNow, grind, starter, shutdown, stall };
 })();
 
 // ---------- Progress ----------
@@ -2517,6 +2563,9 @@ function updateVisuals(dt, now) {
   const engineLive = active && car.engineOn !== false && !car.stalled && (car.cranking || 0) <= 0;
   sound.setEngine(car.rpm, engineLive, engineLive ? car.throttle : 0, car.vehicleId);
   sound.setSkid(active ? Math.max(car.slip, car.launchSlip || 0, (car.wheelSpin || 0) * 0.75) : 0);
+  sound.setRoadWind(active ? car.v : 0, camMode === "fp", !car.air);
+  if (active && sound._lastGear !== undefined && sound._lastGear !== car.gear) sound.shiftClunk();
+  sound._lastGear = car.gear;
 }
 
 // ---------- Main loop ----------
