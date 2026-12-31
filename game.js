@@ -1333,6 +1333,7 @@ const SOUND_BANKS = {
       { rpm: 3500, url: "./sounds/vios/rpm_3500.wav" },
       { rpm: 5500, url: "./sounds/vios/rpm_5500.wav" },
     ],
+    start: "./sounds/vios/start.wav",
     gain: 0.92,
   },
   innova: {
@@ -1367,7 +1368,7 @@ const sound = (() => {
   // Engine layer nodes. Built once in ensure().
   let engBus = null, engGain = null, engTone = null, engDrive = null, shaper = null;
   let sampleBus = null, sampleFilter = null;
-  let activeBankId = null, activeNodes = [];
+  let activeBankId = null, activeNodes = [], starterUntil = 0;
   const bankCache = new Map();
   let oscs = [];                       // firing-frequency layers (fallback synth)
   let lfo = null, lfoPitch = null, lfoAmpGain = null;
@@ -1676,6 +1677,10 @@ const sound = (() => {
         node.gain.gain.setTargetAtTime(w, t, 0.03);
       }
       let lvl = active ? (0.34 + ratio * 0.28 + thr * 0.34) * bank.gain : 0;
+      if (t < starterUntil) {
+        const fade = Math.max(0, Math.min(1, 1 - (starterUntil - t) / 0.6));
+        lvl *= fade;
+      }
       let tc = 0.04;
       if (active && rpm > spec.redline - 120) {
         const sq = Math.sin(t * Math.PI * 2 * 11) > 0 ? 1 : 0;
@@ -1890,6 +1895,7 @@ const sound = (() => {
       src.connect(g);
       g.connect(master);
       src.start();
+      starterUntil = ac.currentTime + Math.min(1.6, bank.startBuf.duration * 0.45);
       return;
     }
     const t = ac.currentTime;
