@@ -176,16 +176,19 @@ export function stepGearbox(car, input, spec, dt) {
   const engineDead = car.engineOn === false || car.stalled;
   const freeRev = neutral || park;
 
+  const prevClutch = car.clutch || 0;
+  const analogTarget = isClutchMode ? (input.clutchAmt != null ? clamp01(input.clutchAmt) : (input.clutch ? 1 : 0)) : 0;
+  car.clutch = moveToward(prevClutch, analogTarget, (analogTarget > prevClutch ? 10 : 2.1) * dt);
+  const engage = isClutchMode ? clamp01((0.65 - car.clutch) / (0.65 - 0.35)) : 1;
+  const inBiteZone = isClutchMode && car.clutch >= 0.35 && car.clutch <= 0.65;
+
   let throttle = 0, brake = 0;
-  if (fwd) {
+  if (fwd || rev) {
     if (input.up) throttle = input.gasAmt ?? 1;
     if (input.down) brake = input.brakeAmt ?? 1;
-  } else if (rev) {
-    if (input.down) throttle = input.brakeAmt ?? 1;
-    if (input.up) brake = input.gasAmt ?? 1;
   } else if (park) {
     if (input.up) throttle = input.gasAmt ?? 1;
-    if (input.down) brake = input.brakeAmt ?? 1;
+    brake = Math.abs(car.v) > 0.05 ? 1 : 0;
   } else {
     if (input.up) throttle = input.gasAmt ?? 1;
     if (input.down) brake = input.brakeAmt ?? 1;
@@ -194,60 +197,66 @@ export function stepGearbox(car, input, spec, dt) {
   if (input.hand) { brake = 0; if (!neutral && !park) throttle = 0; }
 
   car.gas = moveToward(car.gas, throttle, (throttle ? (freeRev ? 8 : 3.6) : 6) * dt);
-  car.brakeAmt = moveToward(car.brakeAmt, brake, (brake ? 8 : 10) * dt);
+  car.brakeAmt = moveToward(car.brakeAmt, brake, (brake ? 3 : 8) * dt);
   throttle = (input.hand && !neutral && !park) || (brake && !neutral) ? 0 : car.gas;
 
-  const clutchTarget = isClutchMode ? (input.clutchAmt ?? (input.clutch ? 1 : 0)) : 0;
-  car.clutch = isClutchMode ? moveToward(car.clutch || 0, clutchTarget, (clutchTarget > (car.clutch || 0) ? 14 : 9) * dt) : 0;
-  const engage = isClutchMode ? clamp01(1 - (car.clutch - 0.15) / 0.6) : 1;
-  const inBiteZone = isClutchMode && engage > 0.1 && engage < 0.72;
-
-  const wantHold = !!input.launch && fwd && !engineDead && Math.abs(car.v) < 0.8 && input.down && input.up;
-  const hold = wantHold || (car.launchHold && fwd && !engineDead && Math.abs(car.v) < 1.2 && input.down);
+  // Launch control (D only, from a stop)
+  car.t += dt;
+  const stopped = Math.abs(car.v) < 0.4;
+  const hold = fwd && !engineDead && !!input.launch && input.up && input.down && stopped && !car.launchRun;
+  if (car.launchRun) {
+    if (!input.up || input.down || !fwd) { car.launchRun = false; car.launchEnd = "cut"; }
+    else if (Math.abs(car.v) >= LAUNCH_TOP) { car.launchRun = false; car.launchEnd = "100"; }
+  }
+  if (car.launchHold && !hold && fwd && input.up && !input.down && !car.launchRun && Math.abs(car.v) < 1.2) {
+    car.launchRun = true;
+    car.launchEnd = "";
+  }
+  car.launchHold = hold;
   if (hold) {
     throttle = 1;
     car.gas = moveToward(car.gas, 1, 5 * dt);
-    car.launchHold = true;
-    car.launchRun = false;
-  } else if (car.launchHold) {
-    car.launchHold = false;
-    if (fwd && !engineDead && input.up) { car.launchRun = true; car.t = 0; }
+    brake = 1;
+    car.brakeAmt = moveToward(car.brakeAmt, 1, 6 * dt);
   }
-  if (car.launchRun) {
-    car.t += dt;
-    if (!fwd || engineDead || !input.up || Math.abs(car.v) >= LAUNCH_TOP) {
-      car.launchEnd = (!fwd || !input.up) ? "aborted" : "done";
-      car.launchRun = false;
-    }
-  } else if (!hold && car.t > 0 && !fwd) {
-    car.t = 0;
-  }
-  car.launchSlip = car.launchRun ? clamp01(1 - Math.abs(car.v) / 8) * 0.65 : 0;
+  car.launchSlip = car.launchRun ? clamp01(1 - Math.abs(car.v) / (55 / 3.6)) * 0.8 + 0.2 : 0;
 
+  const modeT = car.trans || (car.auto ? "auto" : "manual");
+  car.auto = modeT === "auto";
   car.load = moveToward(car.load || 0, throttle, (throttle > (car.load || 0) ? 1.15 : 0.85) * dt);
   car.gasHeld = car.gas > 0.6 ? (car.gasHeld || 0) + dt : 0;
-  if (fwd && car.auto && car.shiftCooldown === 0 && !hold) {
-    const curTop = tops[car.gearIdx - 1];
-    const ratio = clamp01(Math.abs(car.v) / curTop);
-    const upAt = clamp(0.62 + car.load * 0.32, 0.62, 0.94);
-    const lower = car.gearIdx > 1 ? Math.abs(car.v) / tops[car.gearIdx - 2] : 1;
+
+  if (fwd && !isCvt && !isClutchMode && car.shiftCooldown <= 0) {
+    const v = Math.abs(car.v);
+    const i = car.gearIdx;
+    const ratio = v / tops[i - 1];
+    const slopeUp = (car.grade || 0) > 0.04, slopeDown = (car.grade || 0) < -0.04;
+    const upFrac = Math.min(0.95, 0.25 + 0.69 * Math.pow(car.load, 1.3) + (slopeUp ? 0.16 : 0));
+    const upAt = car.launchRun ? 0.94 : upFrac;
+    const lower = i > 1 ? v / tops[i - 2] : 1;
     const kick = throttle > 0.82 && ratio < 0.68 && lower < 0.84;
-    if (car.gearIdx < 6 && ratio > upAt && (car.gasHeld > 0.3 || ratio > 0.9)) {
-      car.gearIdx += 1;
-      car.shiftCooldown = 0.48;
-      car.shiftBlip = 0.2;
-    } else if (car.gearIdx > 1 && (kick || (lower < 0.62 && throttle < 0.28) || lower < 0.46)) {
-      car.gearIdx -= 1;
-      car.shiftCooldown = 0.52;
-      car.shiftBlip = 0.16;
+    const downAt = brake || slopeDown ? 0.46 : 0.28;
+    const upMin = downAt + 0.08;
+    let step = 0;
+    const self = modeT === "auto" || car.launchRun;
+    if (i > 1 && ((self && kick) || lower < (modeT === "auto" ? downAt : 0.24))) step = -1;
+    else if (self && i < 6 && ratio > Math.max(upAt, upMin) && !brake && !(slopeDown && car.load < 0.45 && ratio < 0.45)) step = 1;
+    if (step) {
+      car.gearIdx += step;
+      car.shiftCooldown = car.launchRun ? 0.18 : step > 0 ? 0.55 : 0.42;
+      car.shiftBlip = car.launchRun ? 0.08 : 0.2;
+      if (kick) car.load = Math.max(car.load, 0.85);
     }
   }
 
   if (fwd && isCvt) {
-    const speed01 = clamp01(Math.abs(car.v) / tops[5]);
-    const hillBias = clamp((car.grade || 0) * 1.4, -0.15, 0.35);
+    const v = Math.abs(car.v);
+    car.gearIdx = clamp(Math.floor(v / (30 / 3.6)) + 1, 1, 6);
+    car.shiftBlip = 0;
+    const speed01 = clamp01(v / (150 / 3.6));
+    const hillBias = clamp((car.grade || 0) * 6, -0.35, 0.7);
     const targetRatio = clamp(3.1 - speed01 * 2.15 + throttle * 0.75 + hillBias + (brake ? 0.35 : 0), 0.58, 3.4);
-    car.cvtRatio = (car.cvtRatio || 2.6) + (targetRatio - (car.cvtRatio || 2.6)) * (1 - Math.exp(-dt * 4.2));
+    car.cvtRatio = (car.cvtRatio || 2.6) + (targetRatio - (car.cvtRatio || 2.6)) * (1 - Math.exp(-dt * 2.8));
   }
 
   const top = topFor(car, spec);

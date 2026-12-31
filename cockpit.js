@@ -232,33 +232,17 @@ export function makeCockpit(player, M, box, eye) {
   footLight.position.set(0.28, 0.68, 0.52);
   root.add(footLight);
 
-  // Overhead dome lamp fixture & windshield header + sun visors
+  // Overhead dome lamp fixture
   box(root, 0.14, 0.015, 0.09, 0, 1.635, -0.05, M.interiorTrim);
   box(root, 0.09, 0.008, 0.05, 0, 1.625, -0.05, stitchMat);
-  box(root, 1.56, 0.055, 0.09, 0, 1.635, 0.25, M.interior);
-  box(root, 0.36, 0.018, 0.11, 0.38, 1.59, 0.21, seatBolster, 0.22);
-  box(root, 0.36, 0.018, 0.11, -0.38, 1.59, 0.21, seatBolster, 0.22);
 
-  // Slanted windshield A-pillars
-  for (const s of [1, -1]) {
-    box(root, 0.065, 0.68, 0.075, s * 0.785, 1.37, 0.455, M.interior, -0.66);
-  }
-
-  // Hilux passenger A-pillar grab handle
+  // Hilux passenger A-pillar grab handle (aligned to gfx.js A-pillar at -0.77, 1.33, 0.64)
   const hiluxGrab = new THREE.Group();
   hiluxGrab.userData.dynamic = true;
   root.add(hiluxGrab);
-  box(hiluxGrab, 0.026, 0.24, 0.026, -0.715, 1.35, 0.43, pillarMat, -0.66);
-  box(hiluxGrab, 0.024, 0.024, 0.065, -0.745, 1.43, 0.39, M.interiorTrim);
-  box(hiluxGrab, 0.024, 0.024, 0.065, -0.745, 1.27, 0.50, M.interiorTrim);
-
-  // Sculpted instrument binnacle hood, steering column & signal/wiper stalks
-  box(root, 0.38, 0.028, 0.16, 0.38, 1.155, 0.57, M.interior);
-  box(root, 0.028, 0.13, 0.15, 0.56, 1.09, 0.57, M.interior);
-  box(root, 0.028, 0.13, 0.15, 0.20, 1.09, 0.57, M.interior);
-  box(root, 0.085, 0.075, 0.18, 0.38, 0.99, 0.48, M.interiorTrim, -0.22);
-  box(root, 0.13, 0.014, 0.014, 0.49, 1.01, 0.42, M.hub); // turn signal stalk
-  box(root, 0.13, 0.014, 0.014, 0.27, 1.01, 0.42, M.hub); // wiper stalk
+  box(hiluxGrab, 0.024, 0.22, 0.024, -0.715, 1.32, 0.58, pillarMat, -0.85);
+  box(hiluxGrab, 0.022, 0.022, 0.055, -0.742, 1.39, 0.52, M.interiorTrim);
+  box(hiluxGrab, 0.022, 0.022, 0.055, -0.742, 1.25, 0.65, M.interiorTrim);
 
   // Passenger glovebox lid & handle
   box(root, 0.44, 0.18, 0.022, -0.49, 0.84, 0.585, M.interiorTrim);

@@ -13,12 +13,14 @@ export function stepSteering(car, input, spec, gearState, dt) {
   const { throttle } = gearState;
   const drv = car.drivetrain || spec.drivetrain || "fwd";
 
-  const sIn = clamp((input.right ? -1 : 0) + (input.left ? 1 : 0) + (input.axis || 0), -1, 1);
-  const calm = 1 / (1 + Math.max(0, Math.abs(car.v) - 6) * 0.05);
-  const target = sIn * spec.maxSteer * (sIn && !input.axis ? calm : 1);
+  const keys = (input.right ? 1 : 0) - (input.left ? 1 : 0);
+  const sIn = clamp(keys || input.axis || 0, -1, 1);
+  const over = Math.max(0, Math.abs(car.v) - PARK_SPEED);
+  const target = sIn * spec.maxSteer * (1 - 0.3 * Math.min(1, over / 30));
   const unwinding = sIn === 0 || target * car.steer < 0;
+  const calm = 1 / (1 + over / 8);
   const sr = STEER_RATE * (unwinding ? Math.max(0.75, calm) : calm) * dt;
-  car.steer = Math.abs(target - car.steer) <= sr ? target : car.steer + Math.sign(target - car.steer) * sr;
+  car.steer += clamp(target - car.steer, -sr, sr);
 
   if (Math.abs(car.v) > 1e-4) {
     const fast = Math.max(0, Math.abs(car.v) - PARK_SPEED);
