@@ -1682,13 +1682,15 @@ function updateCamera(dt) {
       look.yaw *= Math.exp(-5 * dt);
       look.pitch *= Math.exp(-5 * dt);
     }
-    // Light idle vibration ONLY in first person when running slowly near idle (fades out at speed)
+    // Light idle vibration ONLY in first person near idle RPM (fades out as RPM rises; diesel shakes more than gas)
     const engLive = state === "playing" && car.engineOn !== false && !car.stalled && (car.cranking || 0) <= 0;
-    const idleFade = Math.max(0, 1 - Math.abs(car.v) / 3.5);
-    const idleVib = engLive ? 0.0011 * idleFade : 0;
+    const spec = getVehicle(car.vehicleId);
+    const isDiesel = spec.fuel === "diesel";
+    const rpmFade = Math.max(0, 1 - Math.max(0, (car.rpm || 0) - spec.idleRpm) / 900);
+    const idleVib = engLive ? (isDiesel ? 0.0011 : 0.00038) * rpmFade : 0;
     const glbEye = cockpit.getEye();
     const ex = look.back ? 0.02 : (glbEye ? glbEye[0] : 0.38);
-    const ey = (glbEye ? glbEye[1] : 1.34 + seatRise()) + view.seat / 100 + Math.sin(clockT * 58) * idleVib;
+    const ey = (glbEye ? glbEye[1] : 1.34 + seatRise()) + view.seat / 100 + Math.sin(clockT * (isDiesel ? 54 : 68)) * idleVib;
     const ez = look.back ? -0.35 : (glbEye ? glbEye[2] : -0.28);
     const gNow = carGround();
     const pitchSlope = world && world.kind === "roam" && !inGarage(renderPose.x, renderPose.z) ? (car.tilt ?? gNow.sx * Math.sin(h)) : gNow.sx * Math.sin(h);
