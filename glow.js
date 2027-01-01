@@ -7,7 +7,7 @@ import * as THREE from "./vendor/three.module.min.js";
 const LAMPS = {
   civic:   { head: [0.52, 0.61, 1.83], tail: [0.56, 0.73, 1.86] },
   vios:    { head: [0.65, 0.66, 1.86], tail: [0.64, 0.81, 1.93] },
-  innova:  { head: [0.68, 0.80, 1.98], tail: [0.60, 1.18, 2.08] },
+  innova:  { head: [0.70, 0.90, 1.98], tail: [0.68, 1.02, 2.18] },
   hilux:   { head: [0.66, 0.95, 2.28], tail: [0.82, 0.85, 2.42] },
   traffic: { head: [0.60, 0.66, 2.10], tail: [0.60, 0.80, 2.10] }, // the simple built-in traffic body
 };
