@@ -99,6 +99,7 @@ Plain static Three.js (r160) 3D car parking and free-roam driving simulator for 
 - **Offroad**: winding trails; `roughAt` bumps move each wheel from `z 345`. **Automatic**: revs and shift points follow the gas pedal on all roads, with part-throttle kickdown.
 - **Relief**: `reliefAt(x, z)` adds north-south climbs to the touge (5m) and offroad (3m); `applyRelief` bends scenery to match. Wheel bumps are relative to the car centre.
 - **Loose ground** (`looseAt`): grass, sand and offroad give suspension chatter, wheelspin and more understeer. **Road handling**: less understeer, scaled by weight, power and torque. **Handbrake**: double tap below 7 km/h locks it; one tap releases.
+- **Graphics tiers** thin grass, rocks and cane (LOW 25%, MEDIUM 60%, HIGH 100%); resolution is unchanged. **Sound**: Civic/Vios layers are pitch-matched; diesel idle matches the starter.
 - **5 Parking Challenges (`CHALLENGES`)**:
   1. `First Bay` (`70×46m`, forward parking, par `12s`)
   2. `Back It In` (`72×50m`, reverse parking, par `15s`)

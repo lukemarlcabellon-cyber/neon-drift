@@ -630,7 +630,9 @@ function addOffroadScene(g, wd, ox, oz) {
       const px = x + rng(), pz = z + rng();
       if (!nearTrail(wd, px, pz, 7)) pts.push([px, pz]);
     }
+    pts.sort(() => rng() - 0.5);
     const im = new THREE.InstancedMesh(cane, mat, pts.length);
+    im.userData.detail = pts.length;
     pts.forEach(([x, z], i) => { dummy.position.set(x + ox, y + roughAt(x, z), z + oz); dummy.scale.setScalar(0.75 + rng() * 0.5); dummy.rotation.set((rng() - 0.5) * 0.2, x, 0); dummy.updateMatrix(); im.setMatrixAt(i, dummy.matrix); });
     g.add(im);
   }
@@ -1229,7 +1231,9 @@ function addVerges(g, wd, ox, oz) {
   const looks = [0x416a2a, 0x7c786f].map((color) => new THREE.MeshStandardMaterial({ color, roughness: 0.95, flatShading: true }));
   cells.forEach((map, kind) => {
     for (const list of map.values()) {
+      list.sort(() => rng() - 0.5); // mixed order, so lower graphics can thin evenly
       const im = new THREE.InstancedMesh(geos[kind], looks[kind], list.length);
+      im.userData.detail = list.length;
       list.forEach(([x, z, s], i) => {
         dummy.position.set(x + ox, heightAt(x + ox), z + oz); dummy.scale.setScalar(s); dummy.rotation.y = x + z; dummy.updateMatrix();
         im.setMatrixAt(i, dummy.matrix);

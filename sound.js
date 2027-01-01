@@ -46,11 +46,11 @@ export function createSound() {
     if (bankCache.has(vehicleId)) return bankCache.get(vehicleId);
     const state = {
       ready: false, failed: false, layers: [], startBuf: null, stopBuf: null,
-      gain: cfg.gain || 1, pitchMul: cfg.pitchMul || 1, startPitch: cfg.startPitch || 1, promise: null,
+      gain: cfg.gain || 1, idleBase: cfg.idleBase || 0.34, pitchMul: cfg.pitchMul || 1, startPitch: cfg.startPitch || 1, promise: null,
     };
     bankCache.set(vehicleId, state);
     state.promise = Promise.all([
-      Promise.all((cfg.layers || []).map(async (l) => ({ rpm: l.rpm, buf: await decodeUrl(l.url) }))),
+      Promise.all((cfg.layers || []).map(async (l) => ({ rpm: l.rpm, hz: l.hz, vol: l.vol, buf: await decodeUrl(l.url) }))),
       cfg.start ? decodeUrl(cfg.start).catch(() => null) : Promise.resolve(null),
       cfg.stop ? decodeUrl(cfg.stop).catch(() => null) : Promise.resolve(null),
     ]).then(([layers, startBuf, stopBuf]) => {
@@ -76,7 +76,7 @@ export function createSound() {
       src.buffer = l.buf; src.loop = true;
       const gain = ac.createGain(); gain.gain.value = 0;
       src.connect(gain); gain.connect(sampleFilter); src.start();
-      activeNodes.push({ rpm: l.rpm, src, gain });
+      activeNodes.push({ rpm: l.rpm, hz: l.hz, vol: l.vol || 1, src, gain });
     }
   }
 
@@ -207,11 +207,15 @@ export function createSound() {
       const pitchMul = (bank.pitchMul || 1) * (1 + vtecBoost * 0.04);
       for (let i = 0; i < n; i++) {
         const node = activeNodes[i];
-        node.src.playbackRate.setTargetAtTime(Math.min(1.48, Math.max(0.45, (rpm / node.rpm) * pitchMul)), t, 0.02);
-        const w = lo === hi ? (i === lo ? 1 : 0) : i === lo ? Math.cos(blend * Math.PI * 0.5) : i === hi ? Math.sin(blend * Math.PI * 0.5) : 0;
-        node.gain.gain.setTargetAtTime(w, t, 0.03);
+        // Recordings with a measured pitch (hz) all play the same note, so a crossfade sounds like one engine
+        const rate = node.hz ? (rpm * (239 / 5500)) / node.hz : rpm / node.rpm;
+        node.src.playbackRate.setTargetAtTime(Math.min(node.hz ? 2.1 : 1.48, Math.max(0.45, rate * pitchMul)), t, 0.02);
+        const idlePair = n > 1 && !activeNodes[lo].hz && activeNodes[hi].hz; // idle note differs: switch quickly
+      const mix = Math.max(0, Math.min(1, idlePair ? (blend - 0.1) / 0.2 : (blend - 0.25) / 0.5));
+        const w = lo === hi ? (i === lo ? 1 : 0) : i === lo ? Math.cos(mix * Math.PI * 0.5) : i === hi ? Math.sin(mix * Math.PI * 0.5) : 0;
+        node.gain.gain.setTargetAtTime(w * node.vol, t, 0.03);
       }
-      let lvl = active ? (0.34 + ratio * 0.28 + thr * 0.34) * bank.gain : 0;
+      let lvl = active ? (bank.idleBase + ratio * 0.28 + thr * 0.34) * bank.gain : 0;
       if (t < starterUntil) lvl *= Math.max(0, Math.min(1, 1 - (starterUntil - t) / 0.6));
       let tc = 0.04;
       if (active && rpm > spec.redline - 120) { lvl *= 0.55 + 0.45 * (Math.sin(t * Math.PI * 2 * 11) > 0 ? 1 : 0); tc = 0.012; }

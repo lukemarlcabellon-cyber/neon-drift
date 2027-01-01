@@ -46,9 +46,8 @@ export const VEHICLES = {
     sounds: {
       layers: [
         { rpm: 800, url: "./sounds/vios/rpm_800.wav" },
-        { rpm: 2000, url: "./sounds/vios/rpm_2000.wav" },
-        { rpm: 3500, url: "./sounds/vios/rpm_3500.wav" },
-        { rpm: 5500, url: "./sounds/vios/rpm_5500.wav" },
+        { rpm: 2000, url: "./sounds/vios/rpm_2000.wav", hz: 120 },
+        { rpm: 5500, url: "./sounds/vios/rpm_5500.wav", hz: 239 },
       ],
       start: "./sounds/civic/start.wav",
       stop: "./sounds/civic/stop.wav",
@@ -101,9 +100,8 @@ export const VEHICLES = {
     sounds: {
       layers: [
         { rpm: 800, url: "./sounds/vios/rpm_800.wav" },
-        { rpm: 2000, url: "./sounds/vios/rpm_2000.wav" },
-        { rpm: 3500, url: "./sounds/vios/rpm_3500.wav" },
-        { rpm: 5500, url: "./sounds/vios/rpm_5500.wav" },
+        { rpm: 2000, url: "./sounds/vios/rpm_2000.wav", hz: 120 },
+        { rpm: 5500, url: "./sounds/vios/rpm_5500.wav", hz: 239 },
       ],
       start: "./sounds/civic/start.wav",
       gain: 0.18,
@@ -155,13 +153,14 @@ export const VEHICLES = {
     sounds: {
       layers: [
         { rpm: 800, url: "./sounds/innova/rpm_800.wav" },
-        { rpm: 1600, url: "./sounds/innova/rpm_1600.wav" },
-        { rpm: 2400, url: "./sounds/innova/rpm_2400.wav" },
+        { rpm: 1600, url: "./sounds/innova/rpm_1600.wav", vol: 2.6 },
+        { rpm: 2400, url: "./sounds/innova/rpm_2400.wav", vol: 1.8 },
         { rpm: 3400, url: "./sounds/innova/rpm_3400.wav" },
         { rpm: 4400, url: "./sounds/innova/rpm_4400.wav" },
       ],
       start: "./sounds/innova/start.wav",
       gain: 0.56,
+      idleBase: 0.64, // idle as loud as the starter
       pitchMul: 1.0,
       startPitch: 1.0,
     },
@@ -219,6 +218,7 @@ export const VEHICLES = {
       ],
       start: "./sounds/hilux/start.wav",
       gain: 0.58,
+      idleBase: 0.62, // idle as loud as the starter
       pitchMul: 1.0,
       startPitch: 1.0,
     },

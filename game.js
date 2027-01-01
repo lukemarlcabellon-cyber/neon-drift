@@ -1233,6 +1233,7 @@ function applyGraphics() {
       o.visible = tier.id !== "low";
     } else if (o.isMesh) {
       if (o.userData && o.userData.castShadow) o.castShadow = tier.shadows;
+      if (o.userData.detail) o.count = Math.ceil(o.userData.detail * (tier.id === "low" ? 0.25 : tier.id === "medium" ? 0.6 : 1)); // grass, rocks, cane
       if (worldGroup && o.parent && (o.parent === worldGroup || o.parent.parent === worldGroup)) {
         if (!o.userData._stdMat && o.material?.isMeshStandardMaterial) o.userData._stdMat = o.material;
         if (o.userData._stdMat) {
