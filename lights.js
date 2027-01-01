@@ -2,7 +2,7 @@
 const KEY = "neondrift_lights";
 const MODES = ["off", "park", "low"];
 
-export function makeLights({ player, night, typing }) {
+export function makeLights({ player, night, spotEnabled = () => true, typing }) {
   const sw = document.getElementById("light-btn"), beam = document.getElementById("beam-btn");
   let mode = "low", high = false, held = 0, audio = null;
   try { const v = localStorage.getItem(KEY); if (MODES.includes(v)) mode = v; } catch (e) { /* ignore */ }
@@ -58,7 +58,10 @@ export function makeLights({ player, night, typing }) {
   return function update(glb) {
     const main = held ? "high" : mode === "low" ? (high ? "high" : "low") : mode;
     const beamOn = main === "low" || main === "high", hi = main === "high";
-    const dim = night() ? 1 : 0.25;
+    const nv = night();
+    const nightAmt = typeof nv === "number" ? Math.max(0, Math.min(1, nv)) : (nv ? 1 : 0);
+    const dim = 0.22 + 0.78 * nightAmt;
+    const allowSpot = spotEnabled();
 
     if (player.pool) {
       player.pool.visible = beamOn;
@@ -66,8 +69,11 @@ export function makeLights({ player, night, typing }) {
       player.pool.scale.set(hi ? 10 : 8.5, hi ? 30 : 16.5, 1);
       player.pool.position.z = hi ? 17 : 10.2;
     }
+    if (player.glow) {
+      player.glow.material.opacity = allowSpot ? nightAmt * (main === "off" ? 0.12 : 0.75) : 0;
+    }
     for (const spot of player.headLights) { // intensity, not visibility: avoids shader rebuild stutter
-      spot.intensity = beamOn ? (hi ? 60 : 26) * dim : 0;
+      spot.intensity = beamOn && allowSpot ? (hi ? 60 : 26) * dim : 0;
       spot.distance = hi ? 70 : 36;
       spot.target.position.y = hi ? 0.5 : 0.05;
     }
