@@ -93,6 +93,7 @@ Plain static Three.js (r160) 3D car parking and free-roam driving simulator for 
 - **Tunnel** (`x 1140..1300`, rural road `z 480`) and **sea bridge** (`x 1060..1314, z 872..884`). Trees are decoration only.
 - **Touge** (`x 249..531, z 600..720`): three legs and two hairpins on the west-east hill slope. West ring road at `x 11..29`.
 - **Offroad and sugarcane** (`x 849..1111, z 250..446`): dirt trails, cane fields, bumpy mud from `z 345`. Automatic only downshifts for engine braking when off the gas.
+- **Offroad**: winding trails; `roughAt` bumps move each wheel from `z 345`. **Automatic**: revs and shift points follow the gas pedal on all roads, with part-throttle kickdown.
 - **5 Parking Challenges (`CHALLENGES`)**:
   1. `First Bay` (`70×46m`, forward parking, par `12s`)
   2. `Back It In` (`72×50m`, reverse parking, par `15s`)

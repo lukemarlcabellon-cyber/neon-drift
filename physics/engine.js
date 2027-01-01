@@ -146,6 +146,10 @@ export function stepEngine(car, input, spec, gearState, dt) {
   } else {
     const rev01 = clamp((Math.abs(car.v) - 1.75) / Math.max(0.5, top - 1.75), 0, 1);
     rpmTarget = vIdle + rev01 * vSpan;
+    if (car.auto && throttle > 0) { // torque converter: revs follow the pedal at every speed
+      const give = Math.max(0.3, 1 - Math.abs(car.v) / 35);
+      rpmTarget = Math.max(rpmTarget + vSpan * 0.08 * throttle, vIdle + vSpan * 0.34 * throttle * give);
+    }
     if (throttle > 0 && ratio < 1) {
       const slipFrac = car.gearIdx === 1 ? (0.06 + 0.10 * throttle) : (0.03 + 0.05 * throttle);
       rpmTarget = Math.max(rpmTarget, vIdle + (1 - ratio) * vSpan * slipFrac);

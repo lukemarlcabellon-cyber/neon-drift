@@ -498,30 +498,66 @@ function addTougeScene(g, wd, ox, oz, mats) {
   }
 }
 
-// Offroad and sugarcane: dirt trails between avenues x=840 and x=1120
+// Offroad and sugarcane: winding dirt trails and uneven ground between avenues x=840 and x=1120
 const OFF = { x0: 849, x1: 1111, z0: 250, z1: 446, rough: 345 };
 const inOff = (x, z) => x > OFF.x0 && x < OFF.x1 && z > OFF.z0 && z < OFF.z1;
-const roughAt = (x, z) => (inOff(x, z) && z > OFF.rough ? 0.07 * Math.sin(x * 1.3) * Math.sin(z * 1.1) : 0);
+export function roughAt(x, z) {
+  if (!inOff(x, z) || z < OFF.rough) return 0;
+  const fade = Math.min(1, (z - OFF.rough) / 5, (OFF.z1 - z) / 5, (x - OFF.x0) / 5, (OFF.x1 - x) / 5);
+  return fade * (0.13 * (1 + Math.sin(x * 1.25 + Math.sin(z * 0.4) * 2) * Math.sin(z * 1.05 + Math.sin(x * 0.31) * 2)) + 0.05 * (1 + Math.sin(x * 0.23 + z * 0.37)));
+}
 function addOffroad(wd) {
   wd.obstacles = wd.obstacles.filter((o) => !(o.kind === "building" && o.x === 940 && o.z === 330));
-  wd.trails = [...[255, 335, 392, 438].map((z) => ({ x: 849, z: z - 4, w: 262, d: 8 })), ...[940, 1030].map((x) => ({ x: x - 4, z: 251, w: 8, d: 191 }))];
+  const line = (n, at) => Array.from({ length: n + 1 }, (_, i) => at(i / n));
+  const across = (base, k) => (x) => base + 9 * Math.sin(Math.PI * (x - OFF.x0) / 65) * Math.cos(k);
+  const rows = [[263, 0], [332, 3], [394, 0.5], [432, 2.6]].map(([b, k]) => across(b, k));
+  wd.trails = rows.map((f) => line(60, (t) => { const x = OFF.x0 + t * (OFF.x1 - OFF.x0); return [x, f(x)]; }));
+  for (const [x, dir] of [[940, 1], [1030, -1]]) {
+    const a = rows[0](x), b = rows[3](x);
+    wd.trails.push(line(50, (t) => [x + dir * 16 * Math.sin(t * Math.PI * 2), a + (b - a) * t]));
+  }
 }
+const nearTrail = (wd, x, z, r) => wd.trails.some((t) => t.some((p) => Math.hypot(p[0] - x, p[1] - z) < r));
 function addOffroadScene(g, wd, ox, oz) {
   const rng = mulberry32(77), dummy = new THREE.Object3D(), y = heightAt(980 + ox);
-  const flat = (r, h, color) => {
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(r.w, r.d), new THREE.MeshStandardMaterial({ color, roughness: 1 }));
-    m.rotation.x = -Math.PI / 2; m.position.set(r.x + r.w / 2 + ox, y + h, r.z + r.d / 2 + oz); m.userData.isGround = true; g.add(m);
+  const ground = (geo, color) => {
+    geo.computeVertexNormals();
+    const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color, roughness: 1, side: THREE.DoubleSide, flatShading: true }));
+    m.userData.isGround = true; g.add(m);
   };
-  flat({ x: OFF.x0, z: OFF.rough, w: OFF.x1 - OFF.x0, d: OFF.z1 - OFF.rough }, 0.012, 0x5e4a30);
-  for (const t of wd.trails) flat(t, 0.03, 0x8a6b45);
-  for (let i = 0; i < 40; i++) flat({ x: 855 + rng() * 240, z: 350 + rng() * 85, w: 3 + rng() * 8, d: 2 + rng() * 5 }, 0.018 + i * 0.0002, 0x3d2c1c);
+  const w = OFF.x1 - OFF.x0, d = OFF.z1 - OFF.rough, mud = new THREE.PlaneGeometry(w, d, 210, 84);
+  mud.rotateX(-Math.PI / 2);
+  const p = mud.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i) + OFF.x0 + w / 2, z = p.getZ(i) + OFF.rough + d / 2;
+    p.setXYZ(i, x + ox, y + roughAt(x, z) + 0.015, z + oz);
+  }
+  ground(mud, 0x5e4a30);
+  for (const t of wd.trails) {
+    const pts = [];
+    for (let i = 1; i < t.length; i++) for (let k = 0; k < 4; k++) pts.push([0, 1].map((a) => t[i - 1][a] + (t[i][a] - t[i - 1][a]) * k / 4));
+    pts.push(t[t.length - 1]);
+    const v = [];
+    for (let i = 1; i < pts.length; i++) {
+      const [ax, az] = pts[i - 1], [bx, bz] = pts[i], len = Math.hypot(bx - ax, bz - az) || 1, nx = -(bz - az) / len * 4, nz = (bx - ax) / len * 4;
+      for (let s = -1; s < 1; s += 0.25) {
+        const q = [[ax, az, s], [bx, bz, s], [bx, bz, s + 0.25], [ax, az, s], [bx, bz, s + 0.25], [ax, az, s + 0.25]];
+        for (const [x, z, o] of q) { const px = x + nx * o, pz = z + nz * o; v.push(px + ox, y + roughAt(px, pz) + 0.05, pz + oz); }
+      }
+    }
+    const geo = new THREE.BufferGeometry(); geo.setAttribute("position", new THREE.Float32BufferAttribute(v, 3));
+    ground(geo, 0x8a6b45);
+  }
   const cane = new THREE.ConeGeometry(0.45, 2.4, 5, 1, true); cane.translate(0, 1.2, 0);
   const mat = new THREE.MeshStandardMaterial({ color: 0x7d9c35, roughness: 1, side: THREE.DoubleSide, flatShading: true });
-  for (const [x0, x1] of [[851, 934], [946, 1024], [1036, 1109]]) for (const [z0, z1] of [[261, 329], [341, 365]]) {
+  for (let bx = OFF.x0 + 2; bx < OFF.x1 - 2; bx += 65) {
     const pts = [];
-    for (let x = x0; x < x1; x += 2.6) for (let z = z0; z < z1; z += 2.6) pts.push([x + rng(), z + rng()]);
+    for (let x = bx; x < Math.min(bx + 65, OFF.x1 - 2); x += 2.6) for (let z = OFF.z0 + 4; z < 378; z += 2.6) {
+      const px = x + rng(), pz = z + rng();
+      if (!nearTrail(wd, px, pz, 7)) pts.push([px, pz]);
+    }
     const im = new THREE.InstancedMesh(cane, mat, pts.length);
-    pts.forEach(([x, z], i) => { dummy.position.set(x + ox, y, z + oz); dummy.scale.setScalar(0.8 + rng() * 0.4); dummy.updateMatrix(); im.setMatrixAt(i, dummy.matrix); });
+    pts.forEach(([x, z], i) => { dummy.position.set(x + ox, y + roughAt(x, z), z + oz); dummy.scale.setScalar(0.75 + rng() * 0.5); dummy.rotation.set((rng() - 0.5) * 0.2, x, 0); dummy.updateMatrix(); im.setMatrixAt(i, dummy.matrix); });
     g.add(im);
   }
 }
@@ -1398,7 +1434,7 @@ export function drawMinimap(ctx, wd, car) {
   }
   ctx.fillStyle = "#414663";
   for (const r of [...wd.roads, ...wd.lots, { x: G.x0, z: G.z0, w: G.x1 - G.x0, d: G.z1 - G.z0 }]) ctx.fillRect(r.x, r.z, r.w, r.d);
-  ctx.fillStyle = "#6b5338"; for (const t of wd.trails || []) ctx.fillRect(t.x, t.z, t.w, t.d);
+  ctx.strokeStyle = "#6b5338"; ctx.lineWidth = 8; for (const t of wd.trails || []) { ctx.beginPath(); for (const [x, z] of t) ctx.lineTo(x, z); ctx.stroke(); }
   ctx.strokeStyle = "#414663"; ctx.lineWidth = TOUGE.hw * 2;
   for (const a of wd.arcs || []) { ctx.beginPath(); ctx.arc(a.cx, a.cz, TOUGE.r, -Math.PI / 2, Math.PI / 2, a.side < 0); ctx.stroke(); }
   ctx.strokeStyle = "#414663"; ctx.lineWidth = WIND.hw * 2;
@@ -1459,7 +1495,7 @@ export function createMapApi(world) {
         return { y: g.y, slopeX: g.sx, slopeZ: 0, canJump: false };
       }
       const wx = x - halfW;
-      const bump = world && world.kind === "roam" ? roughAt(x, z) : 0;
+      const bump = world && world.kind === "roam" ? roughAt(x, z) : 0; // uneven offroad ground
       return { y: heightAt(wx) + bump, slopeX: slopeAt(wx), slopeZ: 0, canJump: hillsOn && !bump };
     },
     obstaclesNear(x, z, pad = 4) {

@@ -231,17 +231,19 @@ export function stepGearbox(car, input, spec, dt) {
     const i = car.gearIdx;
     const ratio = v / tops[i - 1];
     const slopeUp = (car.grade || 0) > 0.04, slopeDown = (car.grade || 0) < -0.04;
-    const upFrac = Math.min(0.95, 0.25 + 0.69 * Math.pow(car.load, 1.3) + (slopeUp ? 0.16 : 0));
+    const upFrac = Math.min(0.95, 0.21 + 0.73 * Math.pow(car.load, 1.3) + (slopeUp ? 0.24 * car.load : 0));
     const upAt = car.launchRun ? 0.94 : upFrac;
     const lower = i > 1 ? v / tops[i - 2] : 1;
     const kick = throttle > 0.82 && ratio < 0.68 && lower < 0.84;
     // Engine braking only when off the gas; with any throttle, shifts follow the pedal
     const engineBrake = slopeDown && throttle < 0.05;
     const downAt = brake || engineBrake ? 0.46 : 0.28;
-    const upMin = downAt + 0.08;
+    const upMin = downAt + 0.04;
     let step = 0;
     const self = modeT === "auto" || car.launchRun;
-    if (i > 1 && ((self && kick) || lower < (modeT === "auto" ? downAt : 0.24))) step = -1;
+    // Part-throttle kickdown: press harder and it drops a gear, on any road
+    const more = throttle > 0.5 && lower < upFrac - 0.18;
+    if (i > 1 && ((self && (kick || more)) || lower < (modeT === "auto" ? downAt : 0.24))) step = -1;
     else if (self && i < 6 && ratio > Math.max(upAt, upMin) && !brake && !(engineBrake && ratio < 0.9)) step = 1;
     if (step) {
       car.gearIdx += step;

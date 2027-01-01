@@ -20,7 +20,7 @@ import { mergeStatic, makeAutoScale, makeTilt } from "./mobile.js";
 import {
   G, inGarage, enableHills, setCarLevel, fxHeight,
   createMapMaterials, makeRoamWorld, CHALLENGES,
-  buildMapScene, makeChunkStreamer, drawMinimap, createMapApi,
+  buildMapScene, makeChunkStreamer, drawMinimap, createMapApi, roughAt,
 } from "./map.js";
 import { VEHICLE_ORDER, getVehicle } from "./vehicles.js";
 
@@ -864,8 +864,20 @@ function updateSuspension() {
     stepSpring(sus.heave, isAir ? 0.08 : 0, step, vs.k, vs.damp);
   }
   const lim = (v) => Math.max(-0.095, Math.min(0.095, v));
-  sprung.rotation.set(lim(sus.pitch.x), 0, lim(sus.roll.x));
-  sprung.position.y = vs.rideH + Math.max(-0.14, Math.min(0.11, sus.heave.x));
+  // Rough ground: read the height under each wheel so the body pitches, rolls and bounces
+  let bumpPitch = 0, bumpRoll = 0, bumpLift = 0;
+  if (world.kind === "roam" && !isAir) {
+    const fx = Math.sin(car.h), fz = Math.cos(car.h);
+    const at = (f, l) => roughAt(car.x + fx * f + fz * l, car.z + fz * f - fx * l);
+    const fl = at(1.35, 0.8), fr = at(1.35, -0.8), rl = at(-1.35, 0.8), rr = at(-1.35, -0.8);
+    const soft = 100 / vs.k; // softer suspension moves more
+    bumpPitch = ((rl + rr - fl - fr) / 2 / 2.7) * soft;
+    bumpRoll = ((fl + rl - fr - rr) / 2 / 1.6) * soft;
+    bumpLift = ((fl + fr + rl + rr) / 4 - roughAt(car.x, car.z)) * 1.5;
+    if (fl + fr + rl + rr > 0.05 && Math.abs(car.v) > 1) game.shake = Math.max(game.shake, Math.min(0.22, Math.abs(car.v) * 0.018));
+  }
+  sprung.rotation.set(lim(sus.pitch.x) + bumpPitch, 0, lim(sus.roll.x) + bumpRoll);
+  sprung.position.y = vs.rideH + Math.max(-0.14, Math.min(0.11, sus.heave.x + bumpLift));
   // Wheels hang down in the air and come back up as the car lands.
   droop += ((car.air ? 0.1 : 0) - droop) * (1 - Math.exp(-dt * (car.air ? 7 : 25)));
   wheelRest.forEach((y, w) => { w.position.y = y - droop; });
