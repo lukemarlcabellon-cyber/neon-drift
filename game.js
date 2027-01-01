@@ -10,6 +10,7 @@ import { createGfxAssets, createSkyDome, buildRoundedCarMesh, buildVehicleVarian
 import { createRoadReflector, createDrivingEffects } from "./effects.js";
 import { createSound } from "./sound.js";
 import { makeLights } from "./lights.js";
+import { makeCarGlow } from "./glow.js";
 import {
   KEY_ACTIONS, LAYOUT_ITEMS, formatKey, actionLabel,
   loadKeys, saveKeys, rebindKey, resetKeys, matchActionKey,
@@ -832,6 +833,8 @@ const variantGroups = {
   hilux: buildVehicleVariant("hilux", variantMats.hilux, gfx.mats),
 };
 for (const vg of Object.values(variantGroups)) { vg.visible = false; sprung.add(vg); }
+// Head and taillight bloom rides on the sprung body, so it follows the suspension.
+const playerGlow = makeCarGlow(sprung);
 const spring = () => ({ x: 0, v: 0 });
 const wheelRest = new Map([...wheelSet].map((w) => [w, w.position.y]));
 let droop = 0;
@@ -1285,6 +1288,7 @@ function buildTraffic(wd) {
     tc.mesh.position.set(tc.x - wd.w / 2, 0, tc.z - wd.d / 2);
     tc.mesh.rotation.y = lane.axis === "x" ? (lane.dir > 0 ? Math.PI / 2 : -Math.PI / 2) : (lane.dir > 0 ? 0 : Math.PI);
     worldGroup.add(tc.mesh);
+    tc.glow = makeCarGlow(tc.mesh);
     trafficCars.push(tc);
   });
 }
@@ -1338,6 +1342,7 @@ function loadWorld(wd) {
   const built = buildMapScene(wd, mapMats, (hex) => makeCarMesh(hex, false));
   worldGroup = built.group;
   targetFx = built.targetFx;
+  for (const tc of trafficCars) tc.glow?.dispose();
   if (wd.kind === "roam") buildTraffic(wd); else trafficCars = [];
   const exclude = new Set([...trafficCars.map((t) => t.mesh), ...(targetFx ? [targetFx.fill, targetFx.pm] : [])]);
   if (wd.kind === "roam") {
@@ -2273,6 +2278,9 @@ function frame(now) {
   if (!skipPausedRender) {
     if (state === "paused") updateCamera(0);
     renderer.info.reset();
+    // Light bloom: every graphics tier, including Low.
+    playerGlow.update(camera, { night: todGlow, brake: car.brakeAmt, vehicle: car.vehicleId, show: !inCar });
+    for (const tc of trafficCars) if (tc.mesh.visible) tc.glow.update(camera, { night: todGlow });
     if (inCar) {
       cockpit.update(car, player.wheelSpin.rotation.z, dt, todGlow > 0.25);
       cockpit.render(renderer, scene, camera);
