@@ -33,7 +33,7 @@ export function stepForces(car, input, spec, gearState, surface, dt) {
   if (!engineDead && throttle > 0 && top > 0 && ratio < 0.999 && !hold && engage > 0.02) {
     const baseForce = fwd ? spec.driveForceN : spec.reverseForceN;
     const boost = car.launchRun ? 1.15 : 1;
-    const thrCurve = Math.min(1, 0.22 + 0.78 * Math.pow(throttle, 0.52));
+    const thrCurve = Math.min(1, 0.06 + 0.94 * Math.pow(throttle, 1.05));
     driveForce = (fwd ? 1 : -1) * thrCurve * baseForce * boost * engage * torqueCurve(car.rpm, spec) * (1 - 0.5 * ratio * ratio * ratio);
     if (fwd && isCvt) {
       driveForce *= clamp(0.32 + ((car.cvtRatio || 2.6) - 0.58) * 0.15, 0.34, 0.68) * (1 - 0.35 * ratio);
