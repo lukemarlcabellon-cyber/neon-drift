@@ -446,6 +446,86 @@ function addBounds(wd) {
   );
 }
 
+// Close every dead end: highways stop at a junction and a west ring road links them
+function connectRoads(wd) {
+  for (const r of wd.roads) {
+    if (r.dir === "h" && r.w === 1400) { r.x = 11; r.w = 1338; }
+    if (r.dir === "h" && r.x === 0) { r.x = 11; r.w -= 11; }
+    if (r.dir === "h" && r.x === 540) r.w = 809;
+    if (r.dir === "v" && [847, 1127, 1347].includes(r.x + 16)) r.d = 800;
+  }
+  wd.roads.push({ x: 11, z: 19, w: 18, d: 772, dir: "v" });
+}
+
+// Touge: three legs over the existing hill slope, joined by hairpins
+const TOUGE = { hw: 8, r: 30, arcs: [{ cx: 490, cz: 630, side: 1 }, { cx: 290, cz: 690, side: -1 }] };
+const onArc = (x, z, pad) => TOUGE.arcs.some((a) => (x - a.cx) * a.side >= 0 && Math.abs(Math.hypot(x - a.cx, z - a.cz) - TOUGE.r) < TOUGE.hw + pad);
+function addTouge(wd) {
+  wd.obstacles = wd.obstacles.filter((o) => !(o.kind === "building" && o.x === 280 && o.z === 620));
+  for (const [x0, x1, z] of [[249, 490, 600], [290, 490, 660], [290, 531, 720]]) wd.roads.push({ x: x0, z: z - TOUGE.hw, w: x1 - x0, d: TOUGE.hw * 2, dir: "h" });
+  wd.arcs = TOUGE.arcs;
+  for (const a of TOUGE.arcs) { // outer guardrail
+    const R = TOUGE.r + TOUGE.hw + 0.4, n = 16;
+    for (let i = 0; i < n; i++) {
+      const p = [i, i + 1].map((k) => { const t = -Math.PI / 2 + Math.PI * k / n; return [a.cx + a.side * Math.cos(t) * R, a.cz + Math.sin(t) * R]; });
+      const dx = p[1][0] - p[0][0], dz = p[1][1] - p[0][1], len = Math.hypot(dx, dz);
+      wd.obstacles.push({ x: (p[0][0] + p[1][0]) / 2 - len / 2, z: (p[0][1] + p[1][1]) / 2 - 0.15, w: len, d: 0.3, height: 0.85, kind: "barrier", angle: Math.atan2(dz, dx), _visualSkip: true });
+    }
+  }
+}
+function addTougeScene(g, wd, ox, oz, mats) {
+  const mesh = (verts, mat) => {
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.Float32BufferAttribute(verts, 3)); geo.computeVertexNormals();
+    const m = new THREE.Mesh(geo, mat); m.userData.isGround = true; g.add(m);
+  };
+  const road = new THREE.MeshStandardMaterial({ color: 0x2a2b33, roughness: 0.9, side: THREE.DoubleSide });
+  const rail = new THREE.MeshStandardMaterial({ color: 0xaab4c8, side: THREE.DoubleSide });
+  for (const a of wd.arcs) {
+    const band = (r0, y0, r1, y1, mat) => {
+      const v = [], n = 48;
+      for (let i = 0; i < n; i++) {
+        const pt = (k, r, y) => { const t = -Math.PI / 2 + Math.PI * k / n, x = a.cx + a.side * Math.cos(t) * r + ox; return [x, heightAt(x) + y, a.cz + Math.sin(t) * r + oz]; };
+        const A = pt(i, r0, y0), B = pt(i + 1, r0, y0), C = pt(i + 1, r1, y1), D = pt(i, r1, y1);
+        v.push(...A, ...B, ...C, ...A, ...C, ...D);
+      }
+      mesh(v, mat);
+    };
+    const { r, hw } = TOUGE;
+    band(r - hw, 0.025, r + hw, 0.025, road);
+    band(r - 0.1, 0.045, r + 0.1, 0.045, mats.dash);
+    band(r + hw + 0.4, 0.45, r + hw + 0.4, 0.8, rail);
+  }
+}
+
+// Offroad and sugarcane: dirt trails between avenues x=840 and x=1120
+const OFF = { x0: 849, x1: 1111, z0: 250, z1: 446, rough: 345 };
+const inOff = (x, z) => x > OFF.x0 && x < OFF.x1 && z > OFF.z0 && z < OFF.z1;
+const roughAt = (x, z) => (inOff(x, z) && z > OFF.rough ? 0.07 * Math.sin(x * 1.3) * Math.sin(z * 1.1) : 0);
+function addOffroad(wd) {
+  wd.obstacles = wd.obstacles.filter((o) => !(o.kind === "building" && o.x === 940 && o.z === 330));
+  wd.trails = [...[255, 335, 392, 438].map((z) => ({ x: 849, z: z - 4, w: 262, d: 8 })), ...[940, 1030].map((x) => ({ x: x - 4, z: 251, w: 8, d: 191 }))];
+}
+function addOffroadScene(g, wd, ox, oz) {
+  const rng = mulberry32(77), dummy = new THREE.Object3D(), y = heightAt(980 + ox);
+  const flat = (r, h, color) => {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(r.w, r.d), new THREE.MeshStandardMaterial({ color, roughness: 1 }));
+    m.rotation.x = -Math.PI / 2; m.position.set(r.x + r.w / 2 + ox, y + h, r.z + r.d / 2 + oz); m.userData.isGround = true; g.add(m);
+  };
+  flat({ x: OFF.x0, z: OFF.rough, w: OFF.x1 - OFF.x0, d: OFF.z1 - OFF.rough }, 0.012, 0x5e4a30);
+  for (const t of wd.trails) flat(t, 0.03, 0x8a6b45);
+  for (let i = 0; i < 40; i++) flat({ x: 855 + rng() * 240, z: 350 + rng() * 85, w: 3 + rng() * 8, d: 2 + rng() * 5 }, 0.018 + i * 0.0002, 0x3d2c1c);
+  const cane = new THREE.ConeGeometry(0.45, 2.4, 5, 1, true); cane.translate(0, 1.2, 0);
+  const mat = new THREE.MeshStandardMaterial({ color: 0x7d9c35, roughness: 1, side: THREE.DoubleSide, flatShading: true });
+  for (const [x0, x1] of [[851, 934], [946, 1024], [1036, 1109]]) for (const [z0, z1] of [[261, 329], [341, 365]]) {
+    const pts = [];
+    for (let x = x0; x < x1; x += 2.6) for (let z = z0; z < z1; z += 2.6) pts.push([x + rng(), z + rng()]);
+    const im = new THREE.InstancedMesh(cane, mat, pts.length);
+    pts.forEach(([x, z], i) => { dummy.position.set(x + ox, y, z + oz); dummy.scale.setScalar(0.8 + rng() * 0.4); dummy.updateMatrix(); im.setMatrixAt(i, dummy.matrix); });
+    g.add(im);
+  }
+}
+
 function addWindGuardrails(wd) {
   for (let x = WIND.x0 + 6; x < WIND.x1; x += 4) {
     const x2 = Math.min(WIND.x1, x + 4);
@@ -460,6 +540,8 @@ function addWindGuardrails(wd) {
 }
 
 export function isOnAnyRoad(wd, x, z, pad = 1.4) {
+  if (wd.arcs && onArc(x, z, pad)) return true;
+  if (wd.trails && inOff(x, z)) return true;
   for (const r of wd.roads) {
     if (x >= r.x - pad && x <= r.x + r.w + pad && z >= r.z - pad && z <= r.z + r.d + pad) return true;
   }
@@ -594,6 +676,9 @@ export function makeRoamWorld() {
   }
   for (let i = 0; i < 8; i++) wd.bays.push({ x: 872 + i * 12, z: 657, w: 4.2, d: 6.2, open: "south" });
   for (const z of [470.2, 489.4]) barrier(wd, 1140, z, 160, 0.4, 1)._visualSkip = true; // tunnel walls
+  connectRoads(wd);
+  addOffroad(wd);
+  addTouge(wd);
   addWindGuardrails(wd);
   addBounds(wd);
   wd.start = { x: 62, z: 126.5, h: Math.PI / 2 };
@@ -833,7 +918,7 @@ export function buildMapScene(wd, mats, makeParkedCarMesh) {
   applyHills(g);
   if (wd.kind === "roam") addDistrictScenery(g, wd, mats);
   if (wd.coast) { addCoast(g, wd, ox, oz); addYards(g, wd, ox, oz); }
-  if (wd.kind === "roam") { addVerges(g, wd, ox, oz); addNeon(g, wd, ox, oz); }
+  if (wd.kind === "roam") { addOffroadScene(g, wd, ox, oz); addTougeScene(g, wd, ox, oz, mats); addVerges(g, wd, ox, oz); addNeon(g, wd, ox, oz); }
   return { group: g, targetFx };
 }
 
@@ -1070,7 +1155,7 @@ function makeWaterMaterial(w, d) {
   for (let i = 0; i < 220; i++) { k.fillStyle = rng() > 0.5 ? "#2f92bd" : "#155a80"; k.fillRect(rng() * 120, rng() * 128, 5 + rng() * 10, 1.5); }
   const map = new THREE.CanvasTexture(c); map.colorSpace = THREE.SRGBColorSpace;
   map.wrapS = map.wrapT = THREE.RepeatWrapping; map.repeat.set(w / 12, d / 12);
-  return new THREE.MeshBasicMaterial({ map });
+  return new THREE.MeshBasicMaterial({ map, color: 0x8c96a0 });
 }
 
 function addYards(g, wd, ox, oz) {
@@ -1313,6 +1398,9 @@ export function drawMinimap(ctx, wd, car) {
   }
   ctx.fillStyle = "#414663";
   for (const r of [...wd.roads, ...wd.lots, { x: G.x0, z: G.z0, w: G.x1 - G.x0, d: G.z1 - G.z0 }]) ctx.fillRect(r.x, r.z, r.w, r.d);
+  ctx.fillStyle = "#6b5338"; for (const t of wd.trails || []) ctx.fillRect(t.x, t.z, t.w, t.d);
+  ctx.strokeStyle = "#414663"; ctx.lineWidth = TOUGE.hw * 2;
+  for (const a of wd.arcs || []) { ctx.beginPath(); ctx.arc(a.cx, a.cz, TOUGE.r, -Math.PI / 2, Math.PI / 2, a.side < 0); ctx.stroke(); }
   ctx.strokeStyle = "#414663"; ctx.lineWidth = WIND.hw * 2;
   ctx.beginPath(); for (let x = WIND.x0; x <= WIND.x1; x += 4) ctx.lineTo(x, windZ(x)); ctx.stroke();
   const minX = car.x - 125, maxX = car.x + 125, minZ = car.z - 125, maxZ = car.z + 125;
@@ -1371,7 +1459,8 @@ export function createMapApi(world) {
         return { y: g.y, slopeX: g.sx, slopeZ: 0, canJump: false };
       }
       const wx = x - halfW;
-      return { y: heightAt(wx), slopeX: slopeAt(wx), slopeZ: 0, canJump: hillsOn };
+      const bump = world && world.kind === "roam" ? roughAt(x, z) : 0;
+      return { y: heightAt(wx) + bump, slopeX: slopeAt(wx), slopeZ: 0, canJump: hillsOn && !bump };
     },
     obstaclesNear(x, z, pad = 4) {
       return world ? obstaclesNear(world, x, z, pad) : [];

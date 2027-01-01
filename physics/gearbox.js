@@ -235,12 +235,14 @@ export function stepGearbox(car, input, spec, dt) {
     const upAt = car.launchRun ? 0.94 : upFrac;
     const lower = i > 1 ? v / tops[i - 2] : 1;
     const kick = throttle > 0.82 && ratio < 0.68 && lower < 0.84;
-    const downAt = brake || slopeDown ? 0.46 : 0.28;
+    // Engine braking only when off the gas; with any throttle, shifts follow the pedal
+    const engineBrake = slopeDown && throttle < 0.05;
+    const downAt = brake || engineBrake ? 0.46 : 0.28;
     const upMin = downAt + 0.08;
     let step = 0;
     const self = modeT === "auto" || car.launchRun;
     if (i > 1 && ((self && kick) || lower < (modeT === "auto" ? downAt : 0.24))) step = -1;
-    else if (self && i < 6 && ratio > Math.max(upAt, upMin) && !brake && !(slopeDown && car.load < 0.45 && ratio < 0.45)) step = 1;
+    else if (self && i < 6 && ratio > Math.max(upAt, upMin) && !brake && !(engineBrake && ratio < 0.9)) step = 1;
     if (step) {
       car.gearIdx += step;
       car.shiftCooldown = car.launchRun ? 0.18 : step > 0 ? 0.55 : 0.42;
