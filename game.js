@@ -26,12 +26,12 @@ import { VEHICLE_ORDER, getVehicle } from "./vehicles.js";
 
 let mapApi = null;
 function carGround() {
-  if (car.air) return { y: car.air.y, sx: car.tilt };
+  if (car.air) return { y: car.air.y, sx: car.tilt, sz: 0 };
   if (mapApi) {
     const s = mapApi.surfaceAt(car.x, car.z, car.y || 0);
-    return { y: s.y, sx: s.slopeX };
+    return { y: s.y, sx: s.slopeX, sz: s.slopeZ };
   }
-  return { y: 0, sx: 0 };
+  return { y: 0, sx: 0, sz: 0 };
 }
 const byId = (id) => document.getElementById(id);
 const canvas = byId("game");
@@ -874,7 +874,8 @@ function updateSuspension() {
   if (world.kind === "roam" && !isAir) {
     const spec = getVehicle(car.vehicleId);
     const fx = Math.sin(car.h), fz = Math.cos(car.h);
-    const at = (f, l) => roughAt(car.x + fx * f + fz * l, car.z + fz * f - fx * l);
+    const mid = roughAt(car.x, car.z); // car.y already includes this height
+    const at = (f, l) => roughAt(car.x + fx * f + fz * l, car.z + fz * f - fx * l) - mid;
     const fl = at(1.35, 0.8), fr = at(1.35, -0.8), rl = at(-1.35, 0.8), rr = at(-1.35, -0.8);
     const avgRough = (fl + fr + rl + rr) * 0.25;
     const kmh = Math.abs(car.v) * 3.6;
@@ -895,10 +896,10 @@ function updateSuspension() {
   }
   for (let left = dt; left > 0; left -= 1 / 120) {
     const step = Math.min(left, 1 / 120);
-    stepSpring(sus.wheelBump.FL, wFL, step, 260, 14);
-    stepSpring(sus.wheelBump.FR, wFR, step, 260, 14);
-    stepSpring(sus.wheelBump.RL, wRL, step, 260, 14);
-    stepSpring(sus.wheelBump.RR, wRR, step, 260, 14);
+    stepSpring(sus.wheelBump.FL, wFL, step, 900, 30);
+    stepSpring(sus.wheelBump.FR, wFR, step, 900, 30);
+    stepSpring(sus.wheelBump.RL, wRL, step, 900, 30);
+    stepSpring(sus.wheelBump.RR, wRR, step, 900, 30);
   }
   const bumpEase = 1 - Math.exp(-dt * 10);
   sus.bumpPitch += (targetBP - sus.bumpPitch) * bumpEase;
@@ -1932,6 +1933,7 @@ function clampChase(from, to) {
   let best = 1;
   for (const o of (mapApi ? mapApi.obstaclesNear(car.x, car.z, 20) : [])) {
     if (o.kind !== "building" && o.kind !== "barrier" && o.kind !== "house") continue;
+    if (o.kind === "barrier" && (o.height || 1) < 1.5) continue; // low rails never block the view
     const x0 = o.x - world.w / 2 - 0.55, z0 = o.z - world.d / 2 - 0.55;
     const groundY = mapApi ? mapApi.surfaceAt(o.x + o.w, o.z, 0).y : 0;
     const t = rayBox(from.x, from.y, from.z, _dir.x, _dir.y, _dir.z,
@@ -1972,8 +1974,8 @@ function updateCamera(dt) {
     const ey = (glbEye ? glbEye[1] : 1.34 + seatRise()) + view.seat / 100 + Math.sin(clockT * (isDiesel ? 54 : 68)) * idleVib;
     const ez = look.back ? -0.35 : (glbEye ? glbEye[2] : -0.28);
     const gNow = carGround();
-    const pitchSlope = world && world.kind === "roam" && !inGarage(renderPose.x, renderPose.z) ? (car.tilt ?? gNow.sx * Math.sin(h)) : gNow.sx * Math.sin(h);
-    const rollSlope = gNow.sx * Math.cos(h);
+    const pitchSlope = world && world.kind === "roam" && !inGarage(renderPose.x, renderPose.z) ? (car.tilt ?? gNow.sx * Math.sin(h) + gNow.sz * Math.cos(h)) : gNow.sx * Math.sin(h) + gNow.sz * Math.cos(h);
+    const rollSlope = gNow.sx * Math.cos(h) - gNow.sz * Math.sin(h);
     _fpEuler.set(-Math.atan(pitchSlope), h, Math.atan(rollSlope), "YXZ");
     _fpBodyQuat.setFromEuler(_fpEuler);
     // The driver rides on the springs with the cabin, so the road tips and leans.
@@ -2082,8 +2084,8 @@ function updateVisuals(dt, now) {
   const gNow = carGround();
   const h = renderPose.h;
   player.group.position.set(wp.x, gNow.y, wp.z);
-  const pitchSlope = world && world.kind === "roam" && !inGarage(renderPose.x, renderPose.z) ? (car.tilt ?? gNow.sx * Math.sin(h)) : gNow.sx * Math.sin(h);
-  const rollSlope = gNow.sx * Math.cos(h);
+  const pitchSlope = world && world.kind === "roam" && !inGarage(renderPose.x, renderPose.z) ? (car.tilt ?? gNow.sx * Math.sin(h) + gNow.sz * Math.cos(h)) : gNow.sx * Math.sin(h) + gNow.sz * Math.cos(h);
+  const rollSlope = gNow.sx * Math.cos(h) - gNow.sz * Math.sin(h);
   player.group.rotation.order = "YXZ";
   player.group.rotation.set(-Math.atan(pitchSlope), h, Math.atan(rollSlope));
   updateSuspension();

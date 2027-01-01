@@ -501,6 +501,65 @@ function addTougeScene(g, wd, ox, oz, mats) {
 // Offroad and sugarcane: winding dirt trails and uneven ground between avenues x=840 and x=1120
 const OFF = { x0: 849, x1: 1111, z0: 250, z1: 446, rough: 345 };
 const inOff = (x, z) => x > OFF.x0 && x < OFF.x1 && z > OFF.z0 && z < OFF.z1;
+// North-south relief on top of the west-east hills (map coordinates)
+const RELIEF = [{ x0: 249, x1: 531, z0: 608, z1: 766 }, { x0: 849, x1: 1111, z0: 258, z1: 440 }];
+const ease = (a, b, v) => { const t = Math.max(0, Math.min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
+export function reliefAt(x, z) {
+  if (!hillsOn) return 0;
+  const touge = 5 * ease(249, 310, x) * (1 - ease(470, 531, x)) * ease(608, 665, z) * (1 - ease(728, 766, z));
+  const off = 3 * ease(849, 900, x) * (1 - ease(1060, 1111, x)) * ease(258, 300, z) * (1 - ease(400, 440, z)) * (0.65 + 0.35 * Math.sin(x / 23) * Math.cos(z / 19));
+  return touge + off;
+}
+// Bend the finished scenery over the relief, cutting large triangles into 4 m pieces
+function applyRelief(root, wd) {
+  const ox = -wd.w / 2, oz = -wd.d / 2, M = new THREE.Matrix4(), v = new THREE.Vector3(), box = new THREE.Box3();
+  const lift = (x, z) => reliefAt(x - ox, z - oz);
+  const hit = (a, b) => RELIEF.some((r) => b.x > r.x0 + ox && a.x < r.x1 + ox && b.z > r.z0 + oz && a.z < r.z1 + oz);
+  const cut = (poly, i, lim, s) => poly.flatMap((a, n) => {
+    const b = poly[(n + 1) % poly.length], da = s * (a[i] - lim), db = s * (b[i] - lim), out = da >= 0 ? [a] : [];
+    if (da * db < 0) out.push(a.map((c, j) => c + (b[j] - c) * da / (da - db)));
+    return out;
+  });
+  const slice = (polys, i) => polys.flatMap((p) => {
+    const lo = Math.min(...p.map((q) => q[i])), hi = Math.max(...p.map((q) => q[i])), parts = [];
+    let rest = p;
+    for (let c = Math.floor(lo / 4) * 4 + 4; c < hi; c += 4) { parts.push(cut(rest, i, c, -1)); rest = cut(rest, i, c, 1); }
+    parts.push(rest);
+    return parts.filter((q) => q.length > 2);
+  });
+  root.updateMatrixWorld(true);
+  const meshes = [];
+  root.traverse((o) => { if (o.isMesh || o.isLineSegments) meshes.push(o); });
+  for (const o of meshes) {
+    if (o.isInstancedMesh) {
+      for (let i = 0; i < o.count; i++) { o.getMatrixAt(i, M); const e = M.elements; e[13] += lift(e[12], e[14]); o.setMatrixAt(i, M); }
+      continue;
+    }
+    box.setFromObject(o);
+    if (!hit(box.min, box.max)) continue;
+    if (!o.isMesh || Array.isArray(o.material) || (box.max.x - box.min.x < 6 && box.max.z - box.min.z < 6)) {
+      o.position.y += lift((box.min.x + box.max.x) / 2, (box.min.z + box.max.z) / 2);
+      continue;
+    }
+    const geo = (o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone()).applyMatrix4(o.matrixWorld);
+    const p = geo.attributes.position, uv = geo.attributes.uv, pos = [], tex = [];
+    for (let i = 0; i < p.count; i += 3) {
+      const tri = [0, 1, 2].map((k) => [p.getX(i + k), p.getY(i + k), p.getZ(i + k), uv ? uv.getX(i + k) : 0, uv ? uv.getY(i + k) : 0]);
+      v.set(Math.min(tri[0][0], tri[1][0], tri[2][0]), 0, Math.min(tri[0][2], tri[1][2], tri[2][2]));
+      const max = { x: Math.max(tri[0][0], tri[1][0], tri[2][0]), z: Math.max(tri[0][2], tri[1][2], tri[2][2]) };
+      for (const poly of hit(v, max) ? slice(slice([tri], 0), 2) : [tri]) {
+        for (let k = 1; k + 1 < poly.length; k++) for (const q of [poly[0], poly[k], poly[k + 1]]) { pos.push(q[0], q[1] + lift(q[0], q[2]), q[2]); tex.push(q[3], q[4]); }
+      }
+    }
+    const res = new THREE.BufferGeometry();
+    res.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+    res.setAttribute("uv", new THREE.Float32BufferAttribute(tex, 2));
+    res.computeVertexNormals();
+    root.attach(o);
+    o.position.set(0, 0, 0); o.rotation.set(0, 0, 0); o.scale.set(1, 1, 1); o.geometry = res;
+  }
+}
+
 export function roughAt(x, z) {
   if (!inOff(x, z) || z < OFF.rough) return 0;
   const fade = Math.min(1, (z - OFF.rough) / 5, (OFF.z1 - z) / 5, (x - OFF.x0) / 5, (OFF.x1 - x) / 5);
@@ -954,7 +1013,7 @@ export function buildMapScene(wd, mats, makeParkedCarMesh) {
   applyHills(g);
   if (wd.kind === "roam") addDistrictScenery(g, wd, mats);
   if (wd.coast) { addCoast(g, wd, ox, oz); addYards(g, wd, ox, oz); }
-  if (wd.kind === "roam") { addOffroadScene(g, wd, ox, oz); addTougeScene(g, wd, ox, oz, mats); addVerges(g, wd, ox, oz); addNeon(g, wd, ox, oz); }
+  if (wd.kind === "roam") { addOffroadScene(g, wd, ox, oz); addTougeScene(g, wd, ox, oz, mats); addVerges(g, wd, ox, oz); addNeon(g, wd, ox, oz); applyRelief(g, wd); }
   return { group: g, targetFx };
 }
 
@@ -1496,14 +1555,15 @@ export function createMapApi(world) {
       }
       const wx = x - halfW;
       const bump = world && world.kind === "roam" ? roughAt(x, z) : 0; // uneven offroad ground
-      return { y: heightAt(wx) + bump, slopeX: slopeAt(wx), slopeZ: 0, canJump: hillsOn && !bump };
+      const roam = world && world.kind === "roam", r = (dx, dz) => (roam ? reliefAt(x + dx, z + dz) : 0);
+      return { y: heightAt(wx) + r(0, 0) + bump, slopeX: slopeAt(wx) + r(0.5, 0) - r(-0.5, 0), slopeZ: r(0, 0.5) - r(0, -0.5), canJump: hillsOn && !bump };
     },
     obstaclesNear(x, z, pad = 4) {
       return world ? obstaclesNear(world, x, z, pad) : [];
     },
     heightAhead(x, z, currentHeight = 0) {
       if (world && world.kind === "roam" && inGarage(x, z)) return garageSurface(x, z, currentHeight).y;
-      return heightAt(x - halfW);
+      return heightAt(x - halfW) + (world && world.kind === "roam" ? reliefAt(x, z) : 0);
     },
   };
 }
