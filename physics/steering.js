@@ -2,7 +2,7 @@
 // Belongs here: lateral dynamics & yaw. Does NOT belong here: map coordinates or Three.js.
 
 const PARK_SPEED = 20 / 3.6;    // m/s below which steering is full-lock sharp
-const UNDERSTEER_SPEED = 14;    // m/s characteristic understeer speed
+const UNDERSTEER_SPEED = 20;    // m/s characteristic understeer speed
 const STEER_RATE = 3.2;         // rad/s base steering speed
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -24,7 +24,10 @@ export function stepSteering(car, input, spec, gearState, dt) {
 
   if (Math.abs(car.v) > 1e-4) {
     const fast = Math.max(0, Math.abs(car.v) - PARK_SPEED);
-    const underMult = drv === "fwd" ? (1 + throttle * 0.65) : drv === "awd" ? (1 + throttle * 0.22) : 0.94;
+    const massFactor = clamp(spec.weightKg / 1200, 0.85, 1.35);
+    const pwrFactor = clamp(((spec.hp || 140) * 0.5 + (spec.torqueNm || 180) * 0.5) / spec.weightKg / 0.16, 0.75, 1.25);
+    const baseUnder = drv === "fwd" ? (0.42 + throttle * 0.36 * pwrFactor) : drv === "awd" ? (0.34 + throttle * 0.16 * pwrFactor) : 0.30;
+    const underMult = baseUnder * massFactor;
     const reach = spec.wheelbase * (1 + underMult * (fast / UNDERSTEER_SPEED) ** 2);
     const wanted = (car.v / reach) * Math.tan(car.steer);
     const most = car.grip / Math.abs(car.v);

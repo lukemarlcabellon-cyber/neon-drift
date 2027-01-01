@@ -47,7 +47,7 @@ Plain static Three.js (r160) 3D car parking and free-roam driving simulator for 
   - Gravity deceleration: `GRAVITY * grade / hypot(1, grade)` (`GRAVITY = 9.81 m/s²`).
 - **Throttle & Drive Force (`forces.js`)**:
   - Pedal ramp: `moveToward(car.gas, throttle, (throttle ? (freeRev ? 8 : 3.6) : 6) * dt)`.
-  - Cruising curve: `thrCurve = min(1, 0.22 + 0.78 * pow(throttle, 0.52))`.
+  - Cruising curve: `thrCurve = min(1, 0.06 + 0.94 * pow(throttle, 1.05))`.
   - Torque curve (`engine.js`, normalized `t = (rpm - idle) / (redline - idle)`):
     - Diesel: `0.72 + 0.42 * sin(PI * pow(t, 0.58))`
     - VTEC: `0.62 + 0.38 * sin(PI * t) + (t > 0.68 ? (t - 0.68) * 0.42 : 0)`
@@ -57,15 +57,17 @@ Plain static Three.js (r160) 3D car parking and free-roam driving simulator for 
   - Handbrake decel: `13 m/s²`; Park decel: `20 m/s²`; Rolling drag: `0.35 + 0.0006 * v²`.
   - Idle creep: in `D` or `R` with no brake/handbrake and clutch engaged (`> 0.12`), accelerates at `1.2 m/s²` up to `1.7 m/s` (`~6.1 km/h`).
 - **Gearbox & Clutch (`gearbox.js`)**:
-  - Modes: `auto` (6-speed), `cvt` (`cvtRatio` `0.58..3.4`), `clutch` (H-pattern + sequential + analog clutch `0..1`), plus temporary `M` sequential shift mode.
+  - Modes: `auto` (6-speed with `0.65 s` lift-off upshift hold, `upMin = downAt + 0.10` anti-hunting hysteresis, and smooth shift RPM glide), `cvt` (`cvtRatio` `0.58..3.4`), `clutch` (H-pattern + sequential + analog clutch `0..1`), plus temporary `M` sequential shift mode.
   - Shift lock: cannot leave `P` without brake; `P` and `R` require `|v| <= 1.5/3.6 m/s`.
   - Clutch bite: `engage = clamp01(1 - (clutch - 0.15) / 0.6)`. Dumping clutch at low speed without gas triggers `stalled = true`.
   - Launch control (`Free Roam`): `D` + stopped + armed + brake + gas holds `launchRpm`; releasing brake launches with `1.15x` boost until `100 km/h` (`LAUNCH_TOP = 27.78 m/s`).
 - **Steering (`steering.js`)**:
-  - `PARK_SPEED = 20/3.6 m/s`, `UNDERSTEER_SPEED = 14 m/s`, `STEER_RATE = 3.2 rad/s`.
-  - Bicycle model: `reach = wheelbase * (1 + underMult * ((|v| - PARK_SPEED) / UNDERSTEER_SPEED)^2)`.
+  - `PARK_SPEED = 20/3.6 m/s`, `UNDERSTEER_SPEED = 20 m/s`, `STEER_RATE = 3.2 rad/s`.
+  - Spec-driven understeer: `massFactor = clamp(weightKg / 1200, 0.85, 1.35)`, `pwrFactor = clamp((hp*0.5 + torqueNm*0.5) / weightKg / 0.16, 0.75, 1.25)`, `underMult = baseUnder * massFactor`, `reach = wheelbase * (1 + underMult * ((|v| - PARK_SPEED) / UNDERSTEER_SPEED)^2)`.
   - `wanted = (v / reach) * tan(steer)`, clamped by `grip / |v|` (`TYRE_GRIP = 9.2`, `GRIP_ON_GAS = 7.4`, `GRIP_BRAKING = 10.2`).
   - RWD adds controllable `oversteer` slip angle under throttle above `PARK_SPEED`.
+- **Rough-Road Suspension (`game.js`)**:
+  - Body-only pitch, roll, and heave scaled by `sqrt(1100 / weightKg)` and `100 / sus.k`, smoothed via `1 - exp(-dt * 12)` (no sudden entry/exit jumps), full below `20 km/h`, fading smoothly `20..60 km/h`, steady above `60 km/h`, with zero camera shake.
 - **Airtime (`airtime.js`)**:
   - Only when `surface.canJump` is true (disabled inside car park), `|v| > 12 m/s`, and road drops `> 0.08 m` below ballistic trajectory in `0.25 s`.
   - Ballistic integration uses `GRAVITY = 9.81 m/s²`.

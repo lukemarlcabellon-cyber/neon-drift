@@ -225,7 +225,12 @@ export function stepGearbox(car, input, spec, dt) {
   car.auto = modeT === "auto";
   car.load = moveToward(car.load || 0, throttle, (throttle > (car.load || 0) ? 1.15 : 0.85) * dt);
   car.gasHeld = car.gas > 0.6 ? (car.gasHeld || 0) + dt : 0;
+  const rawThr = (fwd || rev) && !engineDead && !input.hand && !brake && input.up ? (input.gasAmt ?? 1) : 0;
+  if ((car._prevRawThr || 0) - rawThr > 0.14) car.liftHold = 0.65;
+  else car.liftHold = Math.max(0, (car.liftHold || 0) - dt);
+  car._prevRawThr = rawThr;
 
+  const maxGear = tops.length;
   if (fwd && !isCvt && !isClutchMode && car.shiftCooldown <= 0) {
     const v = Math.abs(car.v);
     const i = car.gearIdx;
@@ -234,21 +239,21 @@ export function stepGearbox(car, input, spec, dt) {
     const upFrac = Math.min(0.95, 0.21 + 0.73 * Math.pow(car.load, 1.3) + (slopeUp ? 0.24 * car.load : 0));
     const upAt = car.launchRun ? 0.94 : upFrac;
     const lower = i > 1 ? v / tops[i - 2] : 1;
-    const kick = throttle > 0.82 && ratio < 0.68 && lower < 0.84;
+    const kick = throttle > 0.82 && ratio < 0.68 && lower < 0.82;
     // Engine braking only when off the gas; with any throttle, shifts follow the pedal
     const engineBrake = slopeDown && throttle < 0.05;
     const downAt = brake || engineBrake ? 0.46 : 0.28;
-    const upMin = downAt + 0.04;
+    const upMin = downAt + 0.10;
     let step = 0;
     const self = modeT === "auto" || car.launchRun;
-    // Part-throttle kickdown: press harder and it drops a gear, on any road
-    const more = throttle > 0.5 && lower < upFrac - 0.18;
+    // Part-throttle kickdown with hysteresis band so it never hunts between two gears
+    const more = throttle > 0.58 && lower < Math.min(0.68, upFrac - 0.24);
     if (i > 1 && ((self && (kick || more)) || lower < (modeT === "auto" ? downAt : 0.24))) step = -1;
-    else if (self && i < 6 && ratio > Math.max(upAt, upMin) && !brake && !(engineBrake && ratio < 0.9)) step = 1;
+    else if (self && i < maxGear && ratio > Math.max(upAt, upMin) && !brake && !(engineBrake && ratio < 0.9) && (car.liftHold <= 0 || ratio > 0.94)) step = 1;
     if (step) {
       car.gearIdx += step;
-      car.shiftCooldown = car.launchRun ? 0.18 : step > 0 ? 0.55 : 0.42;
-      car.shiftBlip = car.launchRun ? 0.08 : 0.2;
+      car.shiftCooldown = car.launchRun ? 0.18 : step > 0 ? 0.65 : 0.50;
+      car.shiftBlip = car.launchRun ? 0.08 : 0.22;
       if (kick) car.load = Math.max(car.load, 0.85);
     }
   }

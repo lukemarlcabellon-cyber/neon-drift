@@ -166,7 +166,8 @@ export function stepEngine(car, input, spec, gearState, dt) {
   const rising = rpmTarget > car.rpm;
   let kRpm = spec.fuel === "diesel" ? (rising ? 3.2 : freeRev ? 2.1 : 5.4) : (rising ? 3.8 : freeRev ? 2.5 : 6.5);
   if (isClutchMode && !freeRev) kRpm = 6.5 + engage * 9.0; // tyres spin engine when clutch connects
-  if (isCvt && !freeRev) kRpm = rising ? 2.8 : 3.2;
+  else if (isCvt && !freeRev) kRpm = rising ? 2.8 : 3.2;
+  else if (car.auto && car.shiftBlip > 0 && !freeRev) kRpm = Math.min(kRpm, 4.2); // smooth RPM glide during auto shifts
 
   if (deadNow) {
     car.revRate = 0;
