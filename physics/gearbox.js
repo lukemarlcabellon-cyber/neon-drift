@@ -236,8 +236,8 @@ export function stepGearbox(car, input, spec, dt) {
     const i = car.gearIdx;
     const ratio = v / tops[i - 1];
     const slopeUp = (car.grade || 0) > 0.04, slopeDown = (car.grade || 0) < -0.04;
-    const upFrac = Math.min(0.95, 0.21 + 0.73 * Math.pow(car.load, 1.3) + (slopeUp ? 0.24 * car.load : 0));
-    const upAt = car.launchRun ? 0.94 : upFrac;
+    const upFrac = Math.min(slopeUp ? 0.87 : 0.85, 0.21 + 0.64 * Math.pow(car.load, 1.3) + (slopeUp ? 0.18 * car.load : 0));
+    const upAt = car.launchRun ? 0.88 : upFrac;
     const lower = i > 1 ? v / tops[i - 2] : 1;
     const kick = throttle > 0.82 && ratio < 0.68 && lower < 0.82;
     // Engine braking only when off the gas; with any throttle, shifts follow the pedal

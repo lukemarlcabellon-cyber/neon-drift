@@ -876,40 +876,41 @@ function updateSuspension() {
     const fx = Math.sin(car.h), fz = Math.cos(car.h);
     const at = (f, l) => roughAt(car.x + fx * f + fz * l, car.z + fz * f - fx * l);
     const fl = at(1.35, 0.8), fr = at(1.35, -0.8), rl = at(-1.35, 0.8), rr = at(-1.35, -0.8);
-    const wScale = 0.85 + 0.35 * (100 / vs.k);
-    wFL = Math.max(-0.08, Math.min(0.13, fl * wScale));
-    wFR = Math.max(-0.08, Math.min(0.13, fr * wScale));
-    wRL = Math.max(-0.08, Math.min(0.13, rl * wScale));
-    wRR = Math.max(-0.08, Math.min(0.13, rr * wScale));
+    const avgRough = (fl + fr + rl + rr) * 0.25;
     const kmh = Math.abs(car.v) * 3.6;
     const s01 = Math.max(0, Math.min(1, (kmh - 20) / 40));
     const speedFade = 1 - s01 * s01 * (3 - 2 * s01);
-    if (speedFade > 0.005) {
-      const massScale = Math.sqrt(1100 / Math.max(800, spec.weightKg));
-      const soft = Math.min(1.35, (100 / vs.k) * massScale) * speedFade;
-      targetBP = ((rl + rr - fl - fr) / 2 / 2.7) * soft;
-      targetBR = ((fl + rl - fr - rr) / 2 / 1.6) * soft;
-      targetBL = ((fl + fr + rl + rr) / 4 - roughAt(car.x, car.z)) * 1.35 * soft;
-    }
+    const massScale = Math.sqrt(1100 / Math.max(800, spec.weightKg));
+    const soft = Math.min(1.25, (100 / vs.k) * massScale) * speedFade;
+    // Body rides on the terrain (so it never sinks into mud) while pitch/roll/bounce fade with speed
+    targetBL = avgRough * (0.85 + 0.15 * speedFade);
+    targetBP = ((rl + rr - fl - fr) / 2 / 2.7) * soft;
+    targetBR = ((fl + rl - fr - rr) / 2 / 1.6) * soft;
+    // Each wheel tracks its own bump height at all speeds with suspension travel limits
+    const bodyNow = sus.bumpLift;
+    wFL = Math.max(bodyNow - 0.10, Math.min(bodyNow + 0.11, fl));
+    wFR = Math.max(bodyNow - 0.10, Math.min(bodyNow + 0.11, fr));
+    wRL = Math.max(bodyNow - 0.10, Math.min(bodyNow + 0.11, rl));
+    wRR = Math.max(bodyNow - 0.10, Math.min(bodyNow + 0.11, rr));
   }
   for (let left = dt; left > 0; left -= 1 / 120) {
     const step = Math.min(left, 1 / 120);
-    stepSpring(sus.wheelBump.FL, wFL, step, 240, 16);
-    stepSpring(sus.wheelBump.FR, wFR, step, 240, 16);
-    stepSpring(sus.wheelBump.RL, wRL, step, 240, 16);
-    stepSpring(sus.wheelBump.RR, wRR, step, 240, 16);
+    stepSpring(sus.wheelBump.FL, wFL, step, 260, 14);
+    stepSpring(sus.wheelBump.FR, wFR, step, 260, 14);
+    stepSpring(sus.wheelBump.RL, wRL, step, 260, 14);
+    stepSpring(sus.wheelBump.RR, wRR, step, 260, 14);
   }
-  const bumpEase = 1 - Math.exp(-dt * 12);
+  const bumpEase = 1 - Math.exp(-dt * 10);
   sus.bumpPitch += (targetBP - sus.bumpPitch) * bumpEase;
   sus.bumpRoll += (targetBR - sus.bumpRoll) * bumpEase;
-  sus.bumpLift += (targetBL - sus.bumpLift) * bumpEase;
+  sus.bumpLift += (targetBL - sus.bumpLift) * (1 - Math.exp(-dt * 8));
   sprung.rotation.set(lim(sus.pitch.x) + sus.bumpPitch, 0, lim(sus.roll.x) + sus.bumpRoll);
-  sprung.position.y = vs.rideH + Math.max(-0.14, Math.min(0.11, sus.heave.x + sus.bumpLift));
+  sprung.position.y = vs.rideH + Math.max(-0.14, Math.min(0.45, sus.heave.x + sus.bumpLift));
   // Wheels hang down in the air and bounce with spring-damper rebound over rough ground.
   droop += ((car.air ? 0.1 : 0) - droop) * (1 - Math.exp(-dt * (car.air ? 7 : 25)));
   wheelRest.forEach((y, w) => {
     const wb = w.position.z > 0 ? (w.position.x > 0 ? sus.wheelBump.FL.x : sus.wheelBump.FR.x) : (w.position.x > 0 ? sus.wheelBump.RL.x : sus.wheelBump.RR.x);
-    w.position.y = y - droop + Math.max(-0.08, Math.min(0.14, wb));
+    w.position.y = y - droop + Math.max(-0.08, Math.min(0.36, wb));
   });
 }
 
@@ -2790,7 +2791,7 @@ function syncModel(inCar) {
     w.pivot.rotation.order = "YXZ";
     w.pivot.rotation.x = (player.wheelAngle * 0.33) / w.r;
     w.pivot.rotation.y = w.front ? -car.steer : 0;
-    w.pivot.position.y = w.y - droop + Math.max(-0.08, Math.min(0.14, sus.wheelBump[w.name]?.x || 0));
+    w.pivot.position.y = w.y - droop + Math.max(-0.08, Math.min(0.36, sus.wheelBump[w.name]?.x || 0));
     w.pivot.visible = !inCar;
   }
 }
