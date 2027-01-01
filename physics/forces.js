@@ -29,6 +29,7 @@ export function stepForces(car, input, spec, gearState, surface, dt) {
   car.grade = surface.slopeX * Math.sin(car.h) + surface.slopeZ * Math.cos(car.h);
 
   // Longitudinal drive force F (N) -> acceleration a = F / weightKg
+  car.loose = !!surface.loose;
   let driveForce = 0;
   if (!engineDead && throttle > 0 && top > 0 && ratio < 0.999 && !hold && engage > 0.02) {
     const baseForce = fwd ? spec.driveForceN : spec.reverseForceN;
@@ -55,7 +56,7 @@ export function stepForces(car, input, spec, gearState, surface, dt) {
   const frontLoad = clamp(0.5 - car.weightShift * 0.22, 0.28, 0.72);
   const rearLoad = 1 - frontLoad;
 
-  const maxDriveGrip = (drv === "awd" ? 1.18 : drv === "rwd" ? (0.62 + rearLoad * 0.72) : (0.58 + frontLoad * 0.62)) * spec.gripScale * 8.4;
+  const maxDriveGrip = (drv === "awd" ? 1.18 : drv === "rwd" ? (0.62 + rearLoad * 0.72) : (0.58 + frontLoad * 0.62)) * spec.gripScale * (car.loose ? 4.6 : 8.4); // loose ground spins the wheels sooner
   const absA = Math.abs(a);
   if (!engineDead && absA > maxDriveGrip * 0.86) {
     const excessSpin = clamp01((absA - maxDriveGrip * 0.86) / (maxDriveGrip * 0.58));
@@ -100,6 +101,6 @@ export function stepForces(car, input, spec, gearState, surface, dt) {
 
   if (top > 0 && Math.abs(car.v) > top) car.v = moveToward(car.v, Math.sign(car.v) * top, 9 * dt);
 
-  const gripTarget = (brake ? GRIP_BRAKING : throttle > 0 ? GRIP_ON_GAS : TYRE_GRIP) * spec.gripScale;
+  const gripTarget = (brake ? GRIP_BRAKING : throttle > 0 ? GRIP_ON_GAS : TYRE_GRIP) * spec.gripScale * (car.loose ? 0.72 : 1.12 * clamp(Math.pow(1300 / mass, 0.15), 0.92, 1.08));
   car.grip = moveToward(car.grip, gripTarget, 6 * dt);
 }

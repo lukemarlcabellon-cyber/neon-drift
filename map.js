@@ -560,6 +560,21 @@ function applyRelief(root, wd) {
   }
 }
 
+// Loose ground: grass, sand and the offroad area. Roads, lots, pier and bridge are paved
+export function looseAt(wd, x, z) {
+  if (!wd || wd.kind !== "roam" || inGarage(x, z)) return false;
+  if (inOff(x, z)) return true;
+  if (isOnAnyRoad(wd, x, z, 0.3) || wd.lots.some((l) => x >= l.x && x <= l.x + l.w && z >= l.z && z <= l.z + l.d)) return false;
+  const pier = x >= 1000 && x <= 1010 && z >= 854 && z <= 890;
+  const bridge = x >= 1060 && x <= 1314 && z >= 872 && z <= 884, ramp = z >= 820 && z < 872 && ((x >= 1060 && x <= 1074) || (x >= 1300 && x <= 1314));
+  return !(pier || bridge || ramp);
+}
+// What the suspension feels: offroad bumps plus a finer chatter on grass and sand
+export function feelAt(wd, x, z) {
+  const chatter = looseAt(wd, x, z) ? 0.035 * (1 + Math.sin(x * 2.3 + Math.sin(z * 0.9)) * Math.sin(z * 2.1 + Math.sin(x * 0.7))) : 0;
+  return roughAt(x, z) + chatter;
+}
+
 export function roughAt(x, z) {
   if (!inOff(x, z) || z < OFF.rough) return 0;
   const fade = Math.min(1, (z - OFF.rough) / 5, (OFF.z1 - z) / 5, (x - OFF.x0) / 5, (OFF.x1 - x) / 5);
@@ -1556,7 +1571,7 @@ export function createMapApi(world) {
       const wx = x - halfW;
       const bump = world && world.kind === "roam" ? roughAt(x, z) : 0; // uneven offroad ground
       const roam = world && world.kind === "roam", r = (dx, dz) => (roam ? reliefAt(x + dx, z + dz) : 0);
-      return { y: heightAt(wx) + r(0, 0) + bump, slopeX: slopeAt(wx) + r(0.5, 0) - r(-0.5, 0), slopeZ: r(0, 0.5) - r(0, -0.5), canJump: hillsOn && !bump };
+      return { y: heightAt(wx) + r(0, 0) + bump, slopeX: slopeAt(wx) + r(0.5, 0) - r(-0.5, 0), slopeZ: r(0, 0.5) - r(0, -0.5), canJump: hillsOn && !bump, loose: looseAt(world, x, z) };
     },
     obstaclesNear(x, z, pad = 4) {
       return world ? obstaclesNear(world, x, z, pad) : [];

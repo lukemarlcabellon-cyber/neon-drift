@@ -20,7 +20,7 @@ import { mergeStatic, makeAutoScale, makeTilt } from "./mobile.js";
 import {
   G, inGarage, enableHills, setCarLevel, fxHeight,
   createMapMaterials, makeRoamWorld, CHALLENGES,
-  buildMapScene, makeChunkStreamer, drawMinimap, createMapApi, roughAt,
+  buildMapScene, makeChunkStreamer, drawMinimap, createMapApi, feelAt,
 } from "./map.js";
 import { VEHICLE_ORDER, getVehicle } from "./vehicles.js";
 
@@ -874,8 +874,8 @@ function updateSuspension() {
   if (world.kind === "roam" && !isAir) {
     const spec = getVehicle(car.vehicleId);
     const fx = Math.sin(car.h), fz = Math.cos(car.h);
-    const mid = roughAt(car.x, car.z); // car.y already includes this height
-    const at = (f, l) => roughAt(car.x + fx * f + fz * l, car.z + fz * f - fx * l) - mid;
+    const mid = feelAt(world, car.x, car.z);
+    const at = (f, l) => feelAt(world, car.x + fx * f + fz * l, car.z + fz * f - fx * l) - mid;
     const fl = at(1.35, 0.8), fr = at(1.35, -0.8), rl = at(-1.35, 0.8), rr = at(-1.35, -0.8);
     const avgRough = (fl + fr + rl + rr) * 0.25;
     const kmh = Math.abs(car.v) * 3.6;
@@ -1791,7 +1791,19 @@ function update(dt) {
   const prevHand = !!car._prevHand;
   car._prevHand = !!input.hand;
   if (car._prevHand !== prevHand) sound.handbrake(car._prevHand);
+  // Double tap the handbrake at low speed to lock it for parking; tap once to release
+  if (car._prevHand && !prevHand) {
+    const now = performance.now();
+    if (car.parkHold) { car.parkHold = false; car._tapAt = 0; }
+    else if (now - (car._tapAt || 0) < 450 && Math.abs(car.v) < 2) car.parkHold = true;
+    else car._tapAt = now;
+    document.querySelector('[data-key="hand"]')?.style.setProperty("box-shadow", car.parkHold ? "0 0 0 3px #ff4d4d, 0 0 14px #ff4d4d" : "");
+  }
+  if (!car.parkHold) document.querySelector('[data-key="hand"]')?.style.removeProperty("box-shadow");
+  const held = input.hand;
+  if (car.parkHold) input.hand = true;
   const stepRes = stepCar(car, input, dt, mapApi);
+  input.hand = held;
   setCarLevel(world.kind === "roam" && inGarage(car.x, car.z) ? car.y : 0);
   if (stepRes && stepRes.landed > 1.2) {
     sus.heave.v -= Math.min(1.4, stepRes.landed * 0.24);
@@ -2122,7 +2134,7 @@ function updateVisuals(dt, now) {
     brake: car.brakeAmt,
     left: signal === -1 && now % 800 < 420,
     right: signal === 1 && now % 800 < 420,
-    park: car.gear === "P" || input.hand,
+    park: car.gear === "P" || input.hand || car.parkHold,
     slip: car.slip > 0.1,
     hit: game.hitCooldown > 0,
   };
