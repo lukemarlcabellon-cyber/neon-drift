@@ -31,7 +31,7 @@ export const VEHICLES = {
     defaultColor: 0x5ef2ff,
     seatRise: 0,
     interior: {
-      file: "interior_civic_v2.glb",
+      file: "interior_civic_v3.glb",
       eye: [0.32, 1.05, -0.22],
       rpmZero: 0.55, rpmSweep: -4.1,
       speedZero: 0.55, speedSweep: -4.1, speedMaxKmh: 200,
@@ -86,7 +86,7 @@ export const VEHICLES = {
     defaultColor: 0xd0d8e8,
     seatRise: 0,
     interior: {
-      file: "interior_vios_v2.glb",
+      file: "interior_vios_v3.glb",
       eye: [0.36, 1.04, -0.12],
       rpmZero: 0.45, rpmSweep: -3.9,
       speedZero: 0.45, speedSweep: -4.0, speedMaxKmh: 200,
@@ -140,7 +140,7 @@ export const VEHICLES = {
     defaultColor: 0x7b859a,
     seatRise: 0.18,
     interior: {
-      file: "interior_innova_v2.glb",
+      file: "interior_innova_v3.glb",
       eye: [0.38, 1.59, -0.05],
       rpmZero: 0.40, rpmSweep: -3.8,
       speedZero: 0.40, speedSweep: -4.0, speedMaxKmh: 200,
@@ -195,7 +195,7 @@ export const VEHICLES = {
     defaultColor: 0xe6ecf5,
     seatRise: 0.26,
     interior: {
-      file: "interior_hilux_v2.glb",
+      file: "interior_hilux_v3.glb",
       eye: [0.42, 1.48, 0.00],
       rpmZero: 0.40, rpmSweep: -3.8,
       speedZero: 0.40, speedSweep: -4.0, speedMaxKmh: 200,
