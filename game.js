@@ -26,13 +26,45 @@ import {
 import { VEHICLE_ORDER, getVehicle } from "./vehicles.js";
 
 let mapApi = null;
-function carGround() {
-  if (car.air) return { y: car.air.y, sx: car.tilt, sz: 0 };
-  if (mapApi) {
-    const s = mapApi.surfaceAt(car.x, car.z, car.y || 0);
-    return { y: s.y, sx: s.slopeX, sz: s.slopeZ };
+const poseGround = { y: 0, pitch: 0, roll: 0, ready: false };
+function carGround(dt = 0) {
+  if (car.air) {
+    poseGround.y = car.air.y;
+    poseGround.pitch = car.tilt ?? 0;
+    poseGround.roll = 0;
+    poseGround.ready = true;
+    return poseGround;
   }
-  return { y: 0, sx: 0, sz: 0 };
+  if (!mapApi) {
+    poseGround.y = poseGround.pitch = poseGround.roll = 0;
+    return poseGround;
+  }
+  const rx = renderPose?.x ?? car.x;
+  const rz = renderPose?.z ?? car.z;
+  const rh = renderPose?.h ?? car.h;
+  const cy = car.y || 0;
+  const fx = Math.sin(rh), fz = Math.cos(rh);
+  const halfWB = (getVehicle(car.vehicleId).wheelbase || 2.7) * 0.5;
+  const halfT = 0.8;
+  const yF = mapApi.surfaceAt(rx + fx * halfWB, rz + fz * halfWB, cy).y;
+  const yR = mapApi.surfaceAt(rx - fx * halfWB, rz - fz * halfWB, cy).y;
+  const yL = mapApi.surfaceAt(rx + fz * halfT, rz - fx * halfT, cy).y;
+  const yRi = mapApi.surfaceAt(rx - fz * halfT, rz + fx * halfT, cy).y;
+  const targetY = (yF + yR) * 0.5;
+  const targetPitch = (yF - yR) / (2 * halfWB);
+  const targetRoll = (yL - yRi) / (2 * halfT);
+  if (!poseGround.ready || dt <= 0) {
+    poseGround.y = targetY;
+    poseGround.pitch = targetPitch;
+    poseGround.roll = targetRoll;
+    poseGround.ready = true;
+  } else {
+    const k = 1 - Math.exp(-dt * 18);
+    poseGround.y += (targetY - poseGround.y) * Math.min(1, k * 1.5);
+    poseGround.pitch += (targetPitch - poseGround.pitch) * k;
+    poseGround.roll += (targetRoll - poseGround.roll) * k;
+  }
+  return poseGround;
 }
 const byId = (id) => document.getElementById(id);
 const canvas = byId("game");
@@ -1432,6 +1464,7 @@ function snapPose() {
   prevPose.x = renderPose.x = car.x;
   prevPose.z = renderPose.z = car.z;
   prevPose.h = renderPose.h = car.h;
+  poseGround.ready = false;
   physAcc = 0;
   snapCam = true;
 }
@@ -1992,8 +2025,8 @@ function updateCamera(dt) {
     const ey = (glbEye ? glbEye[1] : 1.34 + seatRise()) + view.seat / 100 + Math.sin(clockT * (isDiesel ? 54 : 68)) * idleVib;
     const ez = look.back ? -0.35 : (glbEye ? glbEye[2] : -0.28);
     const gNow = carGround();
-    const pitchSlope = world && world.kind === "roam" && !inGarage(renderPose.x, renderPose.z) ? (car.tilt ?? gNow.sx * Math.sin(h) + gNow.sz * Math.cos(h)) : gNow.sx * Math.sin(h) + gNow.sz * Math.cos(h);
-    const rollSlope = gNow.sx * Math.cos(h) - gNow.sz * Math.sin(h);
+    const pitchSlope = gNow.pitch;
+    const rollSlope = gNow.roll;
     _fpEuler.set(-Math.atan(pitchSlope), h, Math.atan(rollSlope), "YXZ");
     _fpBodyQuat.setFromEuler(_fpEuler);
     // The driver rides on the springs with the cabin, so the road tips and leans.
@@ -2099,11 +2132,11 @@ function updateLaunchHud() {
 
 function updateVisuals(dt, now) {
   const wp = worldPos();
-  const gNow = carGround();
+  const gNow = carGround(state === "playing" ? dt : 0);
   const h = renderPose.h;
   player.group.position.set(wp.x, gNow.y, wp.z);
-  const pitchSlope = world && world.kind === "roam" && !inGarage(renderPose.x, renderPose.z) ? (car.tilt ?? gNow.sx * Math.sin(h) + gNow.sz * Math.cos(h)) : gNow.sx * Math.sin(h) + gNow.sz * Math.cos(h);
-  const rollSlope = gNow.sx * Math.cos(h) - gNow.sz * Math.sin(h);
+  const pitchSlope = gNow.pitch;
+  const rollSlope = gNow.roll;
   player.group.rotation.order = "YXZ";
   player.group.rotation.set(-Math.atan(pitchSlope), h, Math.atan(rollSlope));
   updateSuspension();
