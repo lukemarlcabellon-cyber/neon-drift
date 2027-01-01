@@ -2280,7 +2280,7 @@ function frame(now) {
     renderer.info.reset();
     // Light bloom: every graphics tier, including Low.
     playerGlow.update(camera, { night: todGlow, brake: car.brakeAmt, vehicle: car.vehicleId, show: !inCar });
-    for (const tc of trafficCars) if (tc.mesh.visible) tc.glow.update(camera, { night: todGlow });
+    for (const tc of trafficCars) if (tc.mesh.visible) tc.glow.update(camera, { night: todGlow, vehicle: "traffic" });
     if (inCar) {
       cockpit.update(car, player.wheelSpin.rotation.z, dt, todGlow > 0.25);
       cockpit.render(renderer, scene, camera);
