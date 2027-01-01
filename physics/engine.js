@@ -128,9 +128,9 @@ export function stepEngine(car, input, spec, gearState, dt) {
     if (throttle > 0.05) {
       const demand = Math.pow(car.load || 0, 1.5);
       const flare = clamp01(v / 9);
-      const hold = 0.16 + 0.62 * demand;
+      const hold = 0.08 + 0.58 * demand;
       const creepUp = (0.04 + 0.1 * demand) * speed01;
-      rpmTarget = vIdle + vSpan * (hold * (0.6 + 0.4 * flare) + creepUp) + hillAdd;
+      rpmTarget = vIdle + vSpan * (hold * (0.45 + 0.55 * flare) + creepUp) + hillAdd;
       car.coastRpm = 0;
     } else if (v < 1.8) {
       rpmTarget = vIdle;
@@ -146,7 +146,10 @@ export function stepEngine(car, input, spec, gearState, dt) {
   } else {
     const rev01 = clamp((Math.abs(car.v) - 1.75) / Math.max(0.5, top - 1.75), 0, 1);
     rpmTarget = vIdle + rev01 * vSpan;
-    if (throttle > 0 && ratio < 1) rpmTarget = Math.max(rpmTarget, vIdle + (1 - ratio) * vSpan * (car.gearIdx === 1 ? 0.36 : 0.12));
+    if (throttle > 0 && ratio < 1) {
+      const slipFrac = car.gearIdx === 1 ? (0.06 + 0.10 * throttle) : (0.03 + 0.05 * throttle);
+      rpmTarget = Math.max(rpmTarget, vIdle + (1 - ratio) * vSpan * slipFrac);
+    }
   }
 
   if (hold) rpmTarget = spec.launchRpm + Math.sin(car.t * 30) * 50;
@@ -157,7 +160,7 @@ export function stepEngine(car, input, spec, gearState, dt) {
   }
 
   const rising = rpmTarget > car.rpm;
-  let kRpm = spec.fuel === "diesel" ? (rising ? 4.2 : freeRev ? 2.1 : 5.4) : (rising ? 5.2 : freeRev ? 2.5 : 6.5);
+  let kRpm = spec.fuel === "diesel" ? (rising ? 3.2 : freeRev ? 2.1 : 5.4) : (rising ? 3.8 : freeRev ? 2.5 : 6.5);
   if (isClutchMode && !freeRev) kRpm = 6.5 + engage * 9.0; // tyres spin engine when clutch connects
   if (isCvt && !freeRev) kRpm = rising ? 2.8 : 3.2;
 

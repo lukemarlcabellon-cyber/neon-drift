@@ -431,6 +431,7 @@ export function makeCockpit(player, M, box, eye) {
 
   const procMirrorGroup = new THREE.Group();
   procMirrorGroup.userData.dynamic = true;
+  procMirrorGroup.visible = false;
   root.add(procMirrorGroup);
   box(procMirrorGroup, 0.022, 0.11, 0.022, 0.04, 1.575, 0.37, M.interiorTrim, -0.3);
   rear.mesh = panel(rear.rt.texture, 0.26, 0.078, 0.04, 1.50, 0.4, 0.026);
@@ -495,7 +496,7 @@ export function makeCockpit(player, M, box, eye) {
 
   function setProceduralVisible(vis) {
     procRoot.visible = vis;
-    procMirrorGroup.visible = vis;
+    procMirrorGroup.visible = vis && glbCache.get(activeId) === null;
     for (const ch of player.interior.children) {
       if (ch !== root) ch.visible = vis;
     }
