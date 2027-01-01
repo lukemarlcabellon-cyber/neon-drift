@@ -68,6 +68,7 @@ Plain static Three.js (r160) 3D car parking and free-roam driving simulator for 
   - RWD adds controllable `oversteer` slip angle under throttle above `PARK_SPEED`.
 - **Rough-Road Suspension (`game.js`)**:
   - Body-only pitch, roll, and heave scaled by `sqrt(1100 / weightKg)` and `100 / sus.k`, smoothed via `1 - exp(-dt * 12)` (no sudden entry/exit jumps), full below `20 km/h`, fading smoothly `20..60 km/h`, steady above `60 km/h`, with zero camera shake.
+  - Per-wheel unsprung spring-damper (`FL`, `FR`, `RL`, `RR`; `k = 240`, `damp = 16`, clamped `-0.08..0.14 m`) tracks `roughAt` at all speeds with realistic rebound.
 - **Airtime (`airtime.js`)**:
   - Only when `surface.canJump` is true (disabled inside car park), `|v| > 12 m/s`, and road drops `> 0.08 m` below ballistic trajectory in `0.25 s`.
   - Ballistic integration uses `GRAVITY = 9.81 m/s²`.
