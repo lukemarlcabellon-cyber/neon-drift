@@ -953,12 +953,35 @@ scene.add(sun.target);
 const haloMats = [0x5ef2ff, 0xb388ff].map((color) => new THREE.MeshBasicMaterial({
   color, transparent: true, opacity: 0.2, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false,
 }));
-let highGfx = !isTouch;
+const GFX_TIERS = {
+  low:    { id: "low",    label: "Low",    short: "LO", shadows: false, shadowSize: 0,    far: 220, cull: 175, trafficFar: 110, fog: 0.0062, spot: false, reflector: false, env: false, roadSpec: 0,    skyHalo: 0.25, stars: 0.60, lambertWorld: true,  blobTraffic: true,  highCockpit: false },
+  medium: { id: "medium", label: "Medium", short: "MD", shadows: true,  shadowSize: 1024, far: 320, cull: 235, trafficFar: 145, fog: 0.0050, spot: true,  reflector: false, env: true,  roadSpec: 0.55, skyHalo: 0.65, stars: 0.85, lambertWorld: false, blobTraffic: false, highCockpit: true  },
+  high:   { id: "high",   label: "High",   short: "HI", shadows: true,  shadowSize: 2048, far: 420, cull: 290, trafficFar: 175, fog: 0.0042, spot: true,  reflector: true,  env: true,  roadSpec: 1.00, skyHalo: 1.00, stars: 1.00, lambertWorld: false, blobTraffic: false, highCockpit: true  },
+};
+let gfxQuality = isTouch ? "low" : "medium";
 const autoScale = makeAutoScale(() => resize());
 try {
   const saved = localStorage.getItem("neondrift_gfx");
-  if (saved) highGfx = saved === "high";
+  if (saved === "low" || saved === "medium" || saved === "high") gfxQuality = saved;
 } catch (e) { /* ignore */ }
+const curTier = () => GFX_TIERS[gfxQuality] || GFX_TIERS.medium;
+let prevShadowSize = -1;
+const lambertCache = new Map();
+function getLambertFor(stdMat) {
+  if (lambertCache.has(stdMat)) return lambertCache.get(stdMat);
+  const lm = new THREE.MeshLambertMaterial({
+    color: stdMat.color,
+    map: stdMat.map,
+    emissive: stdMat.emissive,
+    emissiveMap: stdMat.emissiveMap,
+    emissiveIntensity: stdMat.emissiveIntensity,
+    transparent: stdMat.transparent,
+    opacity: stdMat.opacity,
+    side: stdMat.side,
+  });
+  lambertCache.set(stdMat, lm);
+  return lm;
+}
 
 const TOD_PRESETS = [
   { id: "night", label: "NGT", name: "Night", t: 0.00, zenith: 0x03040b, mid: 0x080c1f, horizon: 0x0c1026, bg: 0x0c1026, fog: 0x0c1026, hemiSky: 0x9cb4ff, hemiGnd: 0x1e1336, hemiI: 1.05, sunCol: 0xe4ecff, sunI: 1.75, sunOff: [32, 58, 22], sunSize: 0.0012, stars: 1.0, exp: 1.08, glow: 1.0, isSun: false },
@@ -1048,8 +1071,9 @@ function applyTimeOfDay() {
   skyDome.uniforms.uSunDir.value.copy(_todSunDir);
   skyDome.uniforms.uSunCol.value.copy(sun.color);
   skyDome.uniforms.uSunSize.value = p0.sunSize + (p1.sunSize - p0.sunSize) * sunU;
-  skyDome.uniforms.uHalo.value = (highGfx ? 1.0 : 0.25) * sunFade;
-  skyDome.uniforms.uStarAmt.value = (p0.stars + (p1.stars - p0.stars) * u) * (highGfx ? 1.0 : 0.6);
+  const tier = curTier();
+  skyDome.uniforms.uHalo.value = tier.skyHalo * sunFade;
+  skyDome.uniforms.uStarAmt.value = (p0.stars + (p1.stars - p0.stars) * u) * tier.stars;
 
   // Staggered building windows & night halos (off in daytime)
   const rampGroup = (arr) => {
@@ -1077,7 +1101,7 @@ function applyTimeOfDay() {
   }
 
   const near = TOD_PRESETS[nearestPresetIdx(t)];
-  const activeEnv = highGfx ? (gfx.skyEnvs?.[near.id] || gfx.skyTex) : null;
+  const activeEnv = tier.env ? (gfx.skyEnvs?.[near.id] || gfx.skyTex) : null;
   if (scene.environment !== activeEnv) {
     scene.environment = activeEnv;
     for (const m of bodyMats.values()) {
@@ -1085,9 +1109,9 @@ function applyTimeOfDay() {
       m.needsUpdate = true;
     }
   }
-  const paintEnvI = 0.85 + 0.60 * todGlow;
-  const glassEnvI = 1.05 + 0.30 * todGlow;
-  const roadEnvI = highGfx ? (0.55 + 0.80 * todGlow) : 0;
+  const paintEnvI = tier.env ? (0.85 + 0.60 * todGlow) : 0;
+  const glassEnvI = tier.env ? (1.05 + 0.30 * todGlow) : 0;
+  const roadEnvI = tier.env ? (0.55 + 0.80 * todGlow) * tier.roadSpec : 0;
   for (const m of bodyMats.values()) m.envMapIntensity = paintEnvI;
   if (glb?.paints) for (const pm of glb.paints) pm.envMapIntensity = paintEnvI;
   else if (glb?.paint) glb.paint.envMapIntensity = paintEnvI;
@@ -1096,6 +1120,11 @@ function applyTimeOfDay() {
   if (gfx.mats.lot) gfx.mats.lot.envMapIntensity = roadEnvI * 0.92;
   if (mapMats?.road) mapMats.road.envMapIntensity = roadEnvI;
   if (mapMats?.lot) mapMats.lot.envMapIntensity = roadEnvI * 0.92;
+  // Sync Lambert bldgVariants emissiveIntensity when on Low
+  for (const bm of [...(gfx.mats?.bldgVariants || []), ...(mapMats?.bldgVariants || [])]) {
+    const lm = lambertCache.get(bm);
+    if (lm) lm.emissiveIntensity = bm.emissiveIntensity;
+  }
 
   const tb = byId("tod-btn");
   if (tb) {
@@ -1112,44 +1141,63 @@ function cycleTimeOfDay() {
 }
 
 function applyGraphics() {
+  const tier = curTier();
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isTouch ? 1.75 : 2));
-  renderer.shadowMap.enabled = highGfx;
+  renderer.shadowMap.enabled = tier.shadows;
   renderer.shadowMap.autoUpdate = false;
-  if (highGfx) renderer.shadowMap.needsUpdate = true;
-  sun.castShadow = highGfx;
-  camera.far = highGfx ? 420 : 220;
+  sun.castShadow = tier.shadows;
+  if (prevShadowSize !== tier.shadowSize) {
+    if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
+    if (tier.shadowSize > 0) sun.shadow.mapSize.set(tier.shadowSize, tier.shadowSize);
+    prevShadowSize = tier.shadowSize;
+  }
+  if (tier.shadows) renderer.shadowMap.needsUpdate = true;
+  camera.far = tier.far;
   camera.updateProjectionMatrix();
-  const curEnv = highGfx ? (gfx.skyEnvs?.[TOD_PRESETS[nearestPresetIdx(timeOfDay)].id] || gfx.skyTex) : null;
+  const curEnv = tier.env ? (gfx.skyEnvs?.[TOD_PRESETS[nearestPresetIdx(timeOfDay)].id] || gfx.skyTex) : null;
   scene.environment = curEnv;
-  scene.fog.density = highGfx ? 0.0042 : 0.0062;
+  scene.fog.density = tier.fog;
 
-  gfx.mats.road.roughnessMap = highGfx ? gfx.asphalt.roughnessMap : null;
-  gfx.mats.road.roughness = highGfx ? 0.82 : 0.94;
-  gfx.mats.road.envMapIntensity = highGfx ? 1.45 : 0;
-  gfx.mats.road.needsUpdate = true;
-
-  gfx.mats.lot.roughnessMap = highGfx ? gfx.asphalt.roughnessMap : null;
-  gfx.mats.lot.roughness = highGfx ? 0.84 : 0.94;
-  gfx.mats.lot.envMapIntensity = highGfx ? 1.35 : 0;
-  gfx.mats.lot.needsUpdate = true;
+  const useRough = tier.roadSpec > 0;
+  for (const rm of [gfx.mats.road, mapMats?.road]) {
+    if (!rm) continue;
+    rm.roughnessMap = useRough ? gfx.asphalt.roughnessMap : null;
+    rm.roughness = useRough ? (0.82 + (1 - tier.roadSpec) * 0.08) : 0.94;
+    rm.envMapIntensity = tier.roadSpec * 1.35;
+    rm.needsUpdate = true;
+  }
+  for (const lm of [gfx.mats.lot, mapMats?.lot]) {
+    if (!lm) continue;
+    lm.roughnessMap = useRough ? gfx.asphalt.roughnessMap : null;
+    lm.roughness = useRough ? (0.84 + (1 - tier.roadSpec) * 0.08) : 0.94;
+    lm.envMapIntensity = tier.roadSpec * 1.25;
+    lm.needsUpdate = true;
+  }
 
   for (const m of bodyMats.values()) {
     m.envMap = curEnv;
-    m.envMapIntensity = 1.45;
+    m.envMapIntensity = tier.env ? 1.45 : 0;
     m.needsUpdate = true;
   }
-  roadReflector.mesh.visible = highGfx;
-  drivingFx.setHighGfx(highGfx);
-  cockpit.setHighGfx(highGfx);
+  roadReflector.mesh.visible = tier.reflector;
+  drivingFx.setHighGfx(tier.highCockpit);
+  cockpit.setHighGfx(tier.highCockpit);
+  for (const tc of trafficCars) if (tc.blob) tc.blob.visible = tier.blobTraffic;
 
   scene.traverse((o) => {
     if (o.userData && o.userData.halo) {
-      o.visible = highGfx;
+      o.visible = tier.id !== "low";
     } else if (o.isMesh) {
-      if (o.userData && o.userData.castShadow) o.castShadow = highGfx;
+      if (o.userData && o.userData.castShadow) o.castShadow = tier.shadows;
+      if (worldGroup && o.parent && (o.parent === worldGroup || o.parent.parent === worldGroup)) {
+        if (!o.userData._stdMat && o.material?.isMeshStandardMaterial) o.userData._stdMat = o.material;
+        if (o.userData._stdMat) {
+          o.material = tier.lambertWorld ? getLambertFor(o.userData._stdMat) : o.userData._stdMat;
+        }
+      }
       const mats = Array.isArray(o.material) ? o.material : [o.material];
       for (const mt of mats) {
-        if (mt && mt.isMeshStandardMaterial) mt.needsUpdate = true;
+        if (mt && (mt.isMeshStandardMaterial || mt.isMeshLambertMaterial)) mt.needsUpdate = true;
       }
     }
   });
@@ -1157,8 +1205,8 @@ function applyGraphics() {
   applyTimeOfDay();
   const b = byId("gfx-btn");
   if (b) {
-    b.textContent = highGfx ? "HI" : "LO";
-    b.title = `Graphics: ${highGfx ? "High" : "Low"}`;
+    b.textContent = tier.short;
+    b.title = `Graphics: ${tier.label}`;
   }
   markPauseDirty();
 }
@@ -1181,8 +1229,14 @@ function buildTraffic(wd) {
   const cols = [0xff5f7e, 0x4fc3ff, 0xffb84d, 0xd0d8e8, 0x7dffb2, 0xb388ff];
   wd.trafficLanes.forEach((lane, i) => {
     const cg = makeCarMesh(cols[i % cols.length], false);
+    const blob = new THREE.Mesh(UNIT_PLANE, M.shadowPlane);
+    blob.rotation.x = -Math.PI / 2;
+    blob.position.y = 0.04;
+    blob.scale.set(2.3, 4.6, 1);
+    blob.visible = curTier().blobTraffic;
+    cg.group.add(blob);
     const pos = lane.min + ((i * 115) % (lane.max - lane.min));
-    const tc = { lane, pos, mesh: cg.group, x: lane.axis === "x" ? pos : lane.fixed, z: lane.axis === "x" ? lane.fixed : pos };
+    const tc = { lane, pos, mesh: cg.group, blob, x: lane.axis === "x" ? pos : lane.fixed, z: lane.axis === "x" ? lane.fixed : pos };
     tc.mesh.position.set(tc.x - wd.w / 2, 0, tc.z - wd.d / 2);
     tc.mesh.rotation.y = lane.axis === "x" ? (lane.dir > 0 ? Math.PI / 2 : -Math.PI / 2) : (lane.dir > 0 ? 0 : Math.PI);
     worldGroup.add(tc.mesh);
@@ -1194,7 +1248,7 @@ function updateTraffic(dt) {
   if (!trafficCars.length || !world || !mapApi) return;
   trafficTick++;
   const ox = -world.w / 2, oz = -world.d / 2;
-  const farLim = highGfx ? 175 : 110;
+  const farLim = curTier().trafficFar;
   const farLim2 = farLim * farLim;
   for (const tc of trafficCars) {
     const dx = tc.x - car.x, dz = tc.z - car.z;
@@ -1223,7 +1277,7 @@ function updateMap(dt) {
   const roam = mode === "roam" && state === "playing";
   mapEl.classList.toggle("hidden", !roam);
   if (roam) drawMinimap(mapCtx, world, car);
-  if (cull) cull(player.group.position, state === "menu" ? 1e4 : highGfx ? 290 : 175);
+  if (cull) cull(player.group.position, state === "menu" ? 1e4 : curTier().cull);
 }
 
 function loadWorld(wd) {
@@ -1260,6 +1314,7 @@ function loadWorld(wd) {
   scene.add(worldGroup);
   drivingFx.clear();
   applyGraphics();
+  renderer.compile(scene, camera);
   player.group.position.set(wd.start.x - wd.w / 2, 0, wd.start.z - wd.d / 2);
   const maxSpan = Math.max(wd.w, wd.d);
   scene.fog.density = maxSpan < 120 ? 0.0055 : 0.0036;
@@ -1515,7 +1570,7 @@ function settingsHtml(isPause) {
       <button class="btn btn-ghost setting-row" type="button" data-action="tod-auto"><span>Auto cycle</span><span class="setting-val">${todAuto ? "On" : "Off"}</span></button>
       <button class="btn btn-ghost setting-row" type="button" data-action="tod-len"><span>Cycle length</span><span class="setting-val">${todCycleMin} min</span></button>
       <label>Time scrub <input type="range" data-tod-scrub min="0" max="100" value="${Math.round(timeOfDay * 100)}"></label>
-      <button class="btn btn-ghost setting-row" type="button" data-action="gfx"><span>Graphics quality</span><span class="setting-val">${highGfx ? "High" : "Low"}</span></button>
+      <button class="btn btn-ghost setting-row" type="button" data-action="gfx"><span>Graphics quality</span><span class="setting-val">${curTier().label}</span></button>
       <button class="btn btn-ghost setting-row" type="button" data-action="fpscap"><span>FPS cap</span><span class="setting-val">${fpsCap ? fpsCap + " FPS" : "Unlimited"}</span></button>
       ${canFull ? `<button class="btn btn-ghost setting-row" type="button" data-action="fullscreen"><span>Fullscreen</span><span class="setting-val">${document.fullscreenElement ? "On" : "Off"}</span></button>` : ""}
       <button class="btn btn-ghost setting-row" type="button" data-action="perf"><span>Perf HUD</span><span class="setting-val">${perfHud && !perfHud.classList.contains("hidden") ? "On" : "Off"}</span></button>
@@ -1740,7 +1795,7 @@ function update(dt) {
     if (hit.impact > 0.4 && game.sparkCooldown <= 0) {
       game.sparkCooldown = 0.07;
       const wp = worldPos();
-      drivingFx.onCollision(wp.x, wp.z, hit, car, highGfx);
+      drivingFx.onCollision(wp.x, wp.z, hit, car, curTier().highCockpit);
     }
     if (hit.impact > 1.0 && game.hitCooldown <= 0) {
       game.hitCooldown = 0.55;
@@ -1989,10 +2044,10 @@ function updateVisuals(dt, now) {
   if (player.wheelSpin) player.wheelSpin.rotation.z = steerVis;
 
   // Working car lights (headlights, brake lights, reverse lights, indicators) & rolling wheels
-  updatePlayerCarLights(player, { car, input, signal, now, dt: state === "playing" ? dt : 0, highGfx });
+  updatePlayerCarLights(player, { car, input, signal, now, dt: state === "playing" ? dt : 0, highGfx: curTier().highCockpit });
   updateLights(glb);
   if (state === "playing") {
-    drivingFx.update(dt, wp.x, wp.z, car, input, highGfx);
+    drivingFx.update(dt, wp.x, wp.z, car, input, curTier().highCockpit);
   }
 
   // Target bay pulse
@@ -2070,6 +2125,14 @@ let lastRenderAt = 0;
 const perfHud = byId("perf-hud");
 const pfFps = byId("pf-fps"), pfMs = byId("pf-ms"), pfAvg = byId("pf-avg"), pfWorst = byId("pf-worst"), pfCalls = byId("pf-calls"), pfTris = byId("pf-tris"), pfTex = byId("pf-tex"), pfMode = byId("pf-mode");
 let perfFrames = 0, perfAcc = 0, perfMsSum = 0, perfIntSum = 0, perfWorstMs = 0;
+let slowPerfAcc = 0, suggestedLowerTier = false;
+function showPerfTip(msg) {
+  const tip = document.createElement("div");
+  tip.textContent = msg;
+  tip.style.cssText = "position:fixed;left:50%;bottom:18%;transform:translateX(-50%);z-index:20;padding:8px 14px;border-radius:10px;background:rgba(8,10,20,0.88);border:1px solid var(--accent);color:#fff;font:600 12px/1.3 var(--font-body);pointer-events:none;text-align:center;max-width:85vw;";
+  document.body.appendChild(tip);
+  setTimeout(() => tip.remove(), 5000);
+}
 
 function frame(now) {
   if (document.hidden) { last = now; requestAnimationFrame(frame); return; }
@@ -2115,22 +2178,21 @@ function frame(now) {
     updateMenuCamera(clockT);
   }
   updateMap(dt);
-  if (highGfx) { // shadows update only when car moves > 0.35m or TOD changes
+  const tier = curTier();
+  if (tier.shadows) { // shadows update only when car moves > 0.35m or sun angle changes (~0.5 deg)
     const p = player.group.position;
     const so = _todCurSunOff;
     sun.position.set(p.x + so[0], p.y + so[1], p.z + so[2]);
     sun.target.position.copy(p);
     shadowTick++;
     const moved = Math.abs(p.x - lastShadowX) + Math.abs(p.z - lastShadowZ) + Math.abs(p.y - lastShadowY);
-    if (Math.abs(timeOfDay - lastShadowTod) > 0.003 || (moved > 0.35 && shadowTick % 3 === 0)) {
+    if (Math.abs(timeOfDay - lastShadowTod) > 0.0014 || (moved > 0.35 && shadowTick % 3 === 0)) {
       renderer.shadowMap.needsUpdate = true;
       lastShadowX = p.x; lastShadowZ = p.z; lastShadowY = p.y; lastShadowTod = timeOfDay;
     }
-    roadReflector.mesh.position.set(p.x, 0.026, p.z);
-    roadReflector.mesh.visible = highGfx && p.y < 0.02; // flat mirror: level ground only on HI
-  } else {
-    roadReflector.mesh.visible = false;
   }
+  roadReflector.mesh.position.set(player.group.position.x, 0.026, player.group.position.z);
+  roadReflector.mesh.visible = tier.reflector && player.group.position.y < 0.02; // flat mirror: level ground only on High
   const inCar = camMode === "fp" && world && state !== "menu";
   cockpit.show(!!inCar);
   const activeId = car.vehicleId || "civic";
@@ -2152,12 +2214,23 @@ function frame(now) {
       cockpit.update(car, player.wheelSpin.rotation.z, dt, todGlow > 0.25);
       cockpit.render(renderer, scene, camera);
     }
-    if (highGfx && roadReflector.mesh.visible && shadowTick % 3 === 1) {
+    if (tier.reflector && roadReflector.mesh.visible && shadowTick % 3 === 1) {
       roadReflector.render(renderer, scene, camera, worldGroup, player);
     }
     if (picker?.open) picker.render(renderer);
     else renderer.render(scene, camera);
     if (state === "paused") pauseDirty = false;
+  }
+  if (state === "playing" && gfxQuality !== "low" && !suggestedLowerTier) {
+    if (intervalMs > 38) {
+      slowPerfAcc += elapsed;
+      if (slowPerfAcc >= 4.0) {
+        suggestedLowerTier = true;
+        showPerfTip("Frame time is high — try a lower Graphics quality in Pause → Display.");
+      }
+    } else {
+      slowPerfAcc = Math.max(0, slowPerfAcc - elapsed * 2);
+    }
   }
   if (perfHud && !perfHud.classList.contains("hidden")) {
     perfFrames++;
@@ -2177,7 +2250,7 @@ function frame(now) {
       if (pfCalls) pfCalls.textContent = String(renderer.info.render.calls);
       if (pfTris) pfTris.textContent = String(renderer.info.render.triangles);
       if (pfTex) pfTex.textContent = String(renderer.info.memory.textures);
-      if (pfMode) pfMode.textContent = `${highGfx ? "HI" : "LO"} · ${camMode === "fp" ? "FP" : "CH"}${fpsCap ? " · " + fpsCap : ""}`;
+      if (pfMode) pfMode.textContent = `${tier.short} · ${camMode === "fp" ? "FP" : "CH"}${fpsCap ? " · " + fpsCap : ""}`;
       perfFrames = 0; perfAcc = 0; perfMsSum = 0; perfIntSum = 0; perfWorstMs = 0;
     }
   }
@@ -2468,8 +2541,8 @@ panel.addEventListener("click", (e) => {
     try { localStorage.setItem("neondrift_tod_len", String(todCycleMin)); } catch (err) { /* ignore */ }
     refreshSettingsView();
   } else if (act === "gfx") {
-    highGfx = !highGfx;
-    try { localStorage.setItem("neondrift_gfx", highGfx ? "high" : "low"); } catch (err) { /* ignore */ }
+    gfxQuality = gfxQuality === "low" ? "medium" : gfxQuality === "medium" ? "high" : "low";
+    try { localStorage.setItem("neondrift_gfx", gfxQuality); } catch (err) { /* ignore */ }
     applyGraphics();
     refreshSettingsView();
   } else if (act === "fullscreen") {
@@ -2653,7 +2726,7 @@ function useModel(id) {
 function seatRise() { return getVehicle(car.vehicleId).seatRise || 0; }
 const hoodY = player.hood.position.y;
 const updateLights = makeLights({
-  player, night: () => todGlow, spotEnabled: () => highGfx,
+  player, night: () => todGlow, spotEnabled: () => curTier().spot,
   typing: () => /INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName || ""),
 });
 function syncModel(inCar) {
@@ -2748,8 +2821,8 @@ if (todBtnEl) todBtnEl.addEventListener("click", (e) => {
 const gfxBtnEl = byId("gfx-btn");
 if (gfxBtnEl) gfxBtnEl.addEventListener("click", (e) => {
   e.currentTarget.blur();
-  highGfx = !highGfx;
-  try { localStorage.setItem("neondrift_gfx", highGfx ? "high" : "low"); } catch (err) { /* ignore */ }
+  gfxQuality = gfxQuality === "low" ? "medium" : gfxQuality === "medium" ? "high" : "low";
+  try { localStorage.setItem("neondrift_gfx", gfxQuality); } catch (err) { /* ignore */ }
   applyGraphics();
 });
 applyGraphics();

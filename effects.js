@@ -123,9 +123,22 @@ export function createRoadReflector() {
       if (worldGroup) {
         if (!worldGroup._groundList) {
           worldGroup._groundList = [];
-          worldGroup.traverse((o) => { if (o.userData?.isGround) worldGroup._groundList.push(o); });
+          worldGroup._lampSprites = [];
+          worldGroup._reflChunks = [];
+          worldGroup.traverse((o) => {
+            if (o.userData?.isGround) worldGroup._groundList.push(o);
+            if (o.isSprite) worldGroup._lampSprites.push(o);
+            if (o.userData?.chunkCenter) worldGroup._reflChunks.push(o);
+          });
         }
         for (const o of worldGroup._groundList) if (o.visible) { o.visible = false; hidden.push(o); }
+        for (const o of worldGroup._lampSprites) if (o.visible) { o.visible = false; hidden.push(o); }
+        for (const o of worldGroup._reflChunks) {
+          if (!o.visible) continue;
+          const cc = o.userData.chunkCenter;
+          const dx = cc.x - _camPos.x, dz = cc.z - _camPos.z;
+          if (dx * dx + dz * dz > 135 * 135) { o.visible = false; hidden.push(o); }
+        }
       }
       if (player) {
         for (const p of [player.glow, player.pool, player.tailPool, player.revPool]) {
