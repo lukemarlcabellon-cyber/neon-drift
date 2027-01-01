@@ -109,7 +109,7 @@ export function stepEngine(car, input, spec, gearState, dt) {
   car._prevClutch = car.clutch;
 
   const deadNow = car.engineOn === false || car.stalled;
-  const freeRev = neutral || park || (isClutchMode && engage < 0.18);
+  const freeRev = neutral || park || !!car.air || (isClutchMode && engage < 0.18);
   let rpmTarget = vIdle;
   if ((car.cranking || 0) > 0) {
     rpmTarget = 290 + Math.sin(car.t * 36) * 55;
@@ -137,11 +137,11 @@ export function stepEngine(car, input, spec, gearState, dt) {
       car.coastRpm = 0;
     } else {
       if (!car.coastRpm) {
-        car.coastRpm = Math.max(car.rpm, vIdle + vSpan * (0.3 + 0.25 * speed01));
+        car.coastRpm = Math.max(vIdle, car.rpm * 0.92);
         car.coastV = v;
       }
-      const roll = clamp((v - 1.75) / Math.max(1, car.coastV - 1.75), 0, 1.3);
-      rpmTarget = Math.min(vIdle + vSpan * 0.85, vIdle + (car.coastRpm - vIdle) * roll);
+      const roll = clamp((v - 1.75) / Math.max(1, car.coastV - 1.75), 0, 1.0);
+      rpmTarget = Math.max(vIdle, vIdle + (car.coastRpm - vIdle) * roll);
     }
   } else {
     const rev01 = clamp((Math.abs(car.v) - 1.75) / Math.max(0.5, top - 1.75), 0, 1);

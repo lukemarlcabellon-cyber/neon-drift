@@ -92,6 +92,8 @@ export function stepCar(car, input, dt, worldApi = null) {
   const heightAheadFn = worldApi?.heightAhead || ZERO_AHEAD;
 
   if (car.air) {
+    const gearState = stepGearbox(car, input, spec, dt);
+    stepEngine(car, input, spec, gearState, dt);
     car.x += Math.sin(car.h) * car.v * dt;
     car.z += Math.cos(car.h) * car.v * dt;
     const landed = stepAirtime(car, surface, heightAheadFn, dt);

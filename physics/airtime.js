@@ -3,10 +3,10 @@
 
 import { GRAVITY } from "./forces.js";
 
-const TAKEOFF_SPEED = 12;   // m/s minimum speed to leave a crest
-const LOOKAHEAD_S = 0.25;   // s ahead to check road drop-off
-const CLEARANCE_M = 0.08;   // m clearance needed to trigger takeoff
-const LAND_COOLDOWN = 0.35; // s settle before next takeoff
+const TAKEOFF_SPEED = 10;   // m/s minimum speed to leave a crest
+const LOOKAHEAD_S = 0.20;   // s ahead to check road drop-off
+const CLEARANCE_M = 0.02;   // m clearance needed to trigger takeoff
+const LAND_COOLDOWN = 0.30; // s settle before next takeoff
 
 export function stepAirtime(car, surface, heightAheadFn, dt) {
   const vx = car.v * Math.sin(car.h);
@@ -17,13 +17,13 @@ export function stepAirtime(car, surface, heightAheadFn, dt) {
   car.wait = Math.max(0, (car.wait || 0) - dt);
   let air = car.air;
   let landed = 0;
-  const falling = (car.climb || 0) - climb > 3 * dt;
+  const falling = (car.climb || 0) - climb > 1.5 * dt;
 
   if (!air && surface.canJump && !car.wait && falling && Math.abs(car.v) > TAKEOFF_SPEED) {
     const aheadY = surface.y + (car.climb || 0) * LOOKAHEAD_S - 0.5 * GRAVITY * LOOKAHEAD_S * LOOKAHEAD_S;
     const roadAhead = heightAheadFn(car.x + vx * LOOKAHEAD_S, car.z + vz * LOOKAHEAD_S, surface.y);
     if (aheadY - roadAhead > CLEARANCE_M) {
-      air = car.air = { y: surface.y, vy: Math.max(0, car.climb || 0), t: 0 };
+      air = car.air = { y: surface.y, vy: Math.max(0, car.climb || climb || 0), t: 0 };
     }
   }
 
