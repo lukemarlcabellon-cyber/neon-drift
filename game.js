@@ -390,6 +390,7 @@ if (isPC) document.body.classList.add("pc");
 
 // ---------- Renderer, scene, camera ----------
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: !isTouch, powerPreference: "high-performance" });
+renderer.info.autoReset = false;
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isTouch ? 1.75 : 2));
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -1373,6 +1374,7 @@ function showPaused() {
       <button class="btn btn-ghost" type="button" data-action="camera">Camera: ${CAM_NAMES[camMode]}</button>
       <button class="btn btn-ghost" type="button" data-action="controls">Controls</button>
       <button class="btn btn-ghost" type="button" data-action="fpscap">FPS Cap: ${fpsCap ? fpsCap : "Unlimited"}</button>
+      <button class="btn btn-ghost" type="button" data-action="perf">Perf HUD: ${perfHud && !perfHud.classList.contains("hidden") ? "On" : "Off"}</button>
       <button class="btn btn-ghost" type="button" data-action="trans">Gearbox: ${(car.trans || (car.auto ? "auto" : "manual")) === "cvt" ? "CVT" : (car.trans || (car.auto ? "auto" : "manual")) === "auto" ? "Automatic" : "Manual"}</button>
       <button class="btn btn-ghost" type="button" data-action="menu">Back to menu</button>
     </div>
@@ -1887,8 +1889,8 @@ let fpsCap = 0; // 0 = unlimited, 30, or 60
 try { const sc = Number(localStorage.getItem("neondrift_fps_cap")); if (sc === 30 || sc === 60) fpsCap = sc; } catch (e) { /* ignore */ }
 let lastRenderAt = 0;
 const perfHud = byId("perf-hud");
-const pfFps = byId("pf-fps"), pfMs = byId("pf-ms"), pfCalls = byId("pf-calls"), pfTris = byId("pf-tris"), pfTex = byId("pf-tex"), pfMode = byId("pf-mode");
-let perfFrames = 0, perfAcc = 0, perfMsSum = 0;
+const pfFps = byId("pf-fps"), pfMs = byId("pf-ms"), pfAvg = byId("pf-avg"), pfWorst = byId("pf-worst"), pfCalls = byId("pf-calls"), pfTris = byId("pf-tris"), pfTex = byId("pf-tex"), pfMode = byId("pf-mode");
+let perfFrames = 0, perfAcc = 0, perfMsSum = 0, perfIntSum = 0, perfWorstMs = 0;
 
 function frame(now) {
   if (document.hidden) { last = now; requestAnimationFrame(frame); return; }
@@ -1897,6 +1899,7 @@ function frame(now) {
     return;
   }
   const fStart = performance.now();
+  const intervalMs = Math.max(0, now - last);
   lastRenderAt = now;
   const elapsed = Math.min((now - last) / 1000, 0.15);
   const dt = Math.min(elapsed, 0.05);
@@ -1956,6 +1959,7 @@ function frame(now) {
   for (const [vid, vg] of Object.entries(variantGroups)) vg.visible = vid === activeId && !inCar;
   player.interior.visible = !!inCar;
   syncModel(inCar);
+  renderer.info.reset();
   if (inCar) {
     cockpit.update(car, player.wheelSpin.rotation.z, dt, TOD_PRESETS[todIdx].glow > 0);
     cockpit.render(renderer, scene, camera);
@@ -1968,17 +1972,23 @@ function frame(now) {
   if (perfHud && !perfHud.classList.contains("hidden")) {
     perfFrames++;
     perfMsSum += performance.now() - fStart;
+    perfIntSum += intervalMs;
+    if (intervalMs > perfWorstMs) perfWorstMs = intervalMs;
     perfAcc += elapsed;
     if (perfAcc >= 0.25) {
       const fps = Math.round(perfFrames / perfAcc);
       const ms = (perfMsSum / perfFrames).toFixed(1);
+      const avgInt = (perfIntSum / perfFrames).toFixed(1);
+      const worstInt = perfWorstMs.toFixed(1);
       if (pfFps) pfFps.textContent = String(fps);
       if (pfMs) pfMs.textContent = `${ms} ms`;
+      if (pfAvg) pfAvg.textContent = `${avgInt} ms`;
+      if (pfWorst) pfWorst.textContent = `${worstInt} ms`;
       if (pfCalls) pfCalls.textContent = String(renderer.info.render.calls);
       if (pfTris) pfTris.textContent = String(renderer.info.render.triangles);
       if (pfTex) pfTex.textContent = String(renderer.info.memory.textures);
       if (pfMode) pfMode.textContent = `${highGfx ? "HI" : "LO"} · ${camMode === "fp" ? "FP" : "CH"}${fpsCap ? " · " + fpsCap : ""}`;
-      perfFrames = 0; perfAcc = 0; perfMsSum = 0;
+      perfFrames = 0; perfAcc = 0; perfMsSum = 0; perfIntSum = 0; perfWorstMs = 0;
     }
   }
   requestAnimationFrame(frame);
@@ -2242,6 +2252,9 @@ panel.addEventListener("click", (e) => {
   else if (act === "fpscap") {
     fpsCap = fpsCap === 0 ? 60 : fpsCap === 60 ? 30 : 0;
     try { localStorage.setItem("neondrift_fps_cap", String(fpsCap)); } catch (e) { /* ignore */ }
+    if (state === "paused") showPaused();
+  } else if (act === "perf") {
+    if (perfHud) perfHud.classList.toggle("hidden");
     if (state === "paused") showPaused();
   }
 });
