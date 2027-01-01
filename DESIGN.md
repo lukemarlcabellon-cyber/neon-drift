@@ -87,6 +87,8 @@ Plain static Three.js (r160) 3D car parking and free-roam driving simulator for 
   - Winding mountain road (`WIND: x 265..620, z ~380, hw 8m`), `9%` & `14%` climbs to summit viewpoint (`x 438..526`), `-10%` descent into rural valley (`z = 480`, rural houses & rest stop lot).
   - `160 m × 160 m` spatial chunks (`makeChunkStreamer`) + `220m` North-up minimap.
 - **Coastal town** (`x 831..1349`): beach road `z 806..820`, 11 houses, sand `z 822..856`, sea from `z 856`, drivable pier `x 1000..1010` to `z 890`.
+- **Port drift yard** (`x 40..229, z 630..769`): 9 containers, water south of the boulevard.
+- **Night market** (`x 850..980, z 620..700`): 18 stalls, 8 parking bays.
 - **5 Parking Challenges (`CHALLENGES`)**:
   1. `First Bay` (`70×46m`, forward parking, par `12s`)
   2. `Back It In` (`72×50m`, reverse parking, par `15s`)

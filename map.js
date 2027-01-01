@@ -450,18 +450,14 @@ function addBounds(wd) {
 }
 
 function addWindGuardrails(wd) {
-  const step = 6;
-  for (let x = WIND.x0 + 6; x < WIND.x1; x += step) {
-    if (x >= WIND_AVENUE_GAP[0] && x <= WIND_AVENUE_GAP[1]) continue;
-    const x2 = Math.min(WIND.x1, x + step);
-    const z1 = windZ(x), z2 = windZ(x2);
-    const dx = x2 - x, dz = z2 - z1, len = Math.hypot(dx, dz), ang = Math.atan2(dz, dx);
-    const nx = -dz / len, nz = dx / len;
-    const mx = (x + x2) * 0.5, mz = (z1 + z2) * 0.5;
+  for (let x = WIND.x0 + 6; x < WIND.x1; x += 4) {
+    const x2 = Math.min(WIND.x1, x + 4);
+    if (x2 > WIND_AVENUE_GAP[0] && x < WIND_AVENUE_GAP[1]) continue;
     for (const s of [-1, 1]) {
-      if (s === -1 && x >= 486 && x <= 516) continue; // open entrance to Summit Viewpoint
-      const gx = mx + nx * s * WIND.hw, gz = mz + nz * s * WIND.hw;
-      wd.obstacles.push({ x: gx - len / 2, z: gz - 0.15, w: len, d: 0.3, height: 0.85, kind: "barrier", angle: ang, _visualSkip: true });
+      if (s === -1 && x2 > 486 && x < 516) continue; // open entrance to Summit Viewpoint
+      const z1 = windZ(x) + s * WIND.hw, z2 = windZ(x2) + s * WIND.hw;
+      const len = Math.hypot(x2 - x, z2 - z1);
+      wd.obstacles.push({ x: (x + x2) / 2 - len / 2, z: (z1 + z2) / 2 - 0.15, w: len, d: 0.3, height: 0.85, kind: "barrier", angle: Math.atan2(z2 - z1, x2 - x), _visualSkip: true });
     }
   }
 }
@@ -587,6 +583,18 @@ export function makeRoamWorld() {
       barrier(wd, x, z, w, d, 0.8)._visualSkip = true;
     }
   }
+  // Port drift yard: containers to slide around, water behind the south boulevard
+  wd.lots.push({ x: 40, z: 630, w: 189, d: 139 });
+  [[70, 660, 12, 2.6], [70, 662.6, 12, 2.6], [120, 650, 2.6, 12], [175, 668, 12, 2.6], [100, 700, 2.6, 12], [145, 705, 12, 2.6], [147, 707.6, 12, 2.6], [195, 720, 2.6, 12], [65, 735, 12, 2.6]].forEach(([x, z, w, d], i) => {
+    wd.obstacles.push({ x, z, w, d, height: 2.6, kind: "container", color: CAR_COLORS[i % CAR_COLORS.length], angle: 0 });
+  });
+  barrier(wd, 0, 795, 231, 0.4, 0.9); barrier(wd, 230.5, 795, 0.4, 105, 0.9); barrier(wd, 830.6, 856, 0.4, 44, 0.9); // fences around both water areas
+  // Night market: two rows of stalls with parking bays between them
+  wd.lots.push({ x: 850.5, z: 620, w: 130, d: 80 });
+  for (let i = 0; i < 9; i++) for (const z of [634, 682]) {
+    wd.obstacles.push({ x: 866 + i * 12, z, w: 5, d: 3.5, height: 2.6, kind: "stall", color: CAR_COLORS[(i + (z > 650 ? 2 : 0)) % CAR_COLORS.length], angle: 0 });
+  }
+  for (let i = 0; i < 8; i++) wd.bays.push({ x: 872 + i * 12, z: 657, w: 4.2, d: 6.2, open: "south" });
   addWindGuardrails(wd);
   addBounds(wd);
   wd.start = { x: 62, z: 126.5, h: Math.PI / 2 };
@@ -815,7 +823,7 @@ export function buildMapScene(wd, mats, makeParkedCarMesh) {
 
   applyHills(g);
   if (wd.kind === "roam") addDistrictScenery(g, wd, mats);
-  if (wd.coast) addCoast(g, wd, ox, oz);
+  if (wd.coast) { addCoast(g, wd, ox, oz); addYards(g, wd, ox, oz); }
   return { group: g, targetFx };
 }
 
@@ -960,6 +968,42 @@ function addWorldDetails(g, wd, ox, oz, mats) {
   }
 }
 
+function makeWaterMaterial(w, d) {
+  const c = document.createElement("canvas"); c.width = c.height = 128;
+  const k = c.getContext("2d"), rng = mulberry32(88);
+  k.fillStyle = "#1b6f99"; k.fillRect(0, 0, 128, 128);
+  for (let i = 0; i < 220; i++) { k.fillStyle = rng() > 0.5 ? "#2f92bd" : "#155a80"; k.fillRect(rng() * 120, rng() * 128, 5 + rng() * 10, 1.5); }
+  const map = new THREE.CanvasTexture(c); map.colorSpace = THREE.SRGBColorSpace;
+  map.wrapS = map.wrapT = THREE.RepeatWrapping; map.repeat.set(w / 12, d / 12);
+  return new THREE.MeshBasicMaterial({ map });
+}
+
+function addYards(g, wd, ox, oz) {
+  const add = (w, h, d, x, y, z, mat) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.set(x + ox, heightAt(x + ox) + y, z + oz); g.add(m); return m; };
+  const mats = new Map();
+  const mat = (c) => { if (!mats.has(c)) mats.set(c, new THREE.MeshStandardMaterial({ color: c, roughness: 0.7, emissive: c, emissiveIntensity: 0.18 })); return mats.get(c); };
+  const dark = new THREE.MeshStandardMaterial({ color: 0x2e324a }), lantern = new THREE.MeshBasicMaterial({ color: 0xffd58a });
+  for (const o of wd.obstacles) {
+    const cx = o.x + o.w / 2, cz = o.z + o.d / 2;
+    if (o.kind === "container") {
+      add(o.w, o.height, o.d, cx, o.height / 2, cz, mat(o.color));
+      add(o.w + 0.05, 0.15, o.d + 0.05, cx, o.height, cz, dark);
+    } else if (o.kind === "stall") {
+      add(o.w, 1, o.d, cx, 0.5, cz, dark);
+      for (const sx of [-1, 1]) add(0.12, 2.4, 0.12, cx + sx * (o.w / 2 - 0.1), 1.2, cz, dark);
+      add(o.w + 0.6, 0.25, o.d + 0.6, cx, 2.5, cz, mat(o.color));
+      for (const sx of [-1.5, 0, 1.5]) add(0.28, 0.36, 0.28, cx + sx, 2.15, cz + (cz < 660 ? 1 : -1) * o.d / 2, lantern);
+    }
+  }
+  // Port water and the visible edge of the world
+  const water = new THREE.Mesh(new THREE.PlaneGeometry(232, 205), makeWaterMaterial(232, 205));
+  water.rotation.x = -Math.PI / 2; water.position.set(116 + ox, 0.04, 897.5 + oz); water.userData.isGround = true; g.add(water);
+  const wall = new THREE.MeshStandardMaterial({ color: 0x2e324a }), glow = new THREE.MeshBasicMaterial({ color: 0xb388ff });
+  const edge = (w, d, x, z) => { add(w, 1.1, d, x, 0.55, z, wall); add(w, 0.12, d, x, 1.16, z, glow); };
+  for (let x = 0; x < wd.w; x += 20) { edge(20, 0.5, x + 10, -0.25); if (x >= 240 && x < 831) { const len = Math.min(20, 831 - x); edge(len, 0.5, x + len / 2, wd.d + 0.25); } }
+  for (let z = 0; z < wd.d; z += 20) { edge(0.5, 20, -0.25, z + 10); edge(0.5, 20, wd.w + 0.25, z + 10); }
+}
+
 function addCoast(g, wd, ox, oz) {
   const { x0, x1, sand, sea, pier: p } = wd.coast;
   const y = heightAt((x0 + x1) / 2 + ox);
@@ -975,11 +1019,11 @@ function addCoast(g, wd, ox, oz) {
   for (let i = 0; i < 5000; i++) { k.fillStyle = rng() > 0.5 ? "#c9b08a" : "#9d8461"; k.fillRect(rng() * 256, rng() * 256, 2, 2); }
   const map = new THREE.CanvasTexture(c); map.colorSpace = THREE.SRGBColorSpace;
   map.wrapS = map.wrapT = THREE.RepeatWrapping; map.repeat.set((x1 - x0) / 10, (sea - sand) / 10);
-  flat(x0, x1, sand, sea, 0.015, std(0xffffff, { map }));
-  flat(x0, x1, sea, wd.d, 0.015, std(0x0d4a6b, { roughness: 0.2, metalness: 0.4, emissive: 0x031a2a }));
-  flat(x0, x1, sea, sea + 1.2, 0.025, new THREE.MeshBasicMaterial({ color: 0x8fe9ff, transparent: true, opacity: 0.55 }));
+  flat(x0, x1, sand, sea, 0.03, std(0xffffff, { map }));
+  flat(x0, x1, sea, wd.d + 200, 0.04, makeWaterMaterial(x1 - x0, wd.d + 200 - sea));
+  flat(x0, x1, sea, sea + 1.2, 0.05, new THREE.MeshBasicMaterial({ color: 0x8fe9ff, transparent: true, opacity: 0.55 }));
   const wood = std(0x6e4f38), rail = std(0x8a6a4a);
-  flat(p.x0, p.x1, sea - 2, p.z1, 0.05, wood);
+  flat(p.x0, p.x1, sea - 2, p.z1, 0.07, wood);
   for (const o of wd.obstacles) {
     if (o.kind === "barrier" && o._visualSkip && o.z >= sea) add(new THREE.BoxGeometry(o.w, 0.18, o.d), rail, o.x + o.w / 2, 0.7, o.z + o.d / 2);
   }
@@ -1165,7 +1209,7 @@ export function drawMinimap(ctx, wd, car) {
   ctx.beginPath(); for (let x = WIND.x0; x <= WIND.x1; x += 4) ctx.lineTo(x, windZ(x)); ctx.stroke();
   const minX = car.x - 125, maxX = car.x + 125, minZ = car.z - 125, maxZ = car.z + 125;
   for (const o of wd.obstacles) {
-    if (o.kind !== "building" && o.kind !== "house") continue;
+    if (!["building", "house", "container", "stall"].includes(o.kind)) continue;
     if (o.x + o.w < minX || o.x > maxX || o.z + o.d < minZ || o.z > maxZ) continue;
     ctx.fillStyle = o.kind === "house" ? "#8a5a70" : "#23264a";
     ctx.fillRect(o.x, o.z, o.w, o.d);
