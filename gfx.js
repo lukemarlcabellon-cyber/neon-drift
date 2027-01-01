@@ -240,51 +240,62 @@ function makeBuildingTextures(variant) {
   return { map: wrap(diff), emissiveMap: wrap(emis) };
 }
 
-function makeSkyEnvTexture() {
+const SKY_ENV_STOPS = {
+  night: { top: "#050611", upper: "#0c1028", hUpper: "#1e1a45", horizon: "#27335c", gUpper: "#0d0d1d", gBot: "#040409", glow: "rgba(210, 228, 255, 0.72)", glowMid: "rgba(110, 150, 255, 0.22)", gx: 0.35, gy: 0.16, neon: 0.75 },
+  dawn:  { top: "#1b2754", upper: "#463560", hUpper: "#9e5a68", horizon: "#e28c74", gUpper: "#3a2938", gBot: "#18131d", glow: "rgba(255, 205, 160, 0.78)", glowMid: "rgba(255, 145, 110, 0.28)", gx: 0.25, gy: 0.30, neon: 0.22 },
+  day:   { top: "#2f6ec4", upper: "#5a97da", hUpper: "#8ec0eb", horizon: "#c2daf2", gUpper: "#59606b", gBot: "#323740", glow: "rgba(255, 250, 235, 0.85)", glowMid: "rgba(200, 228, 255, 0.26)", gx: 0.40, gy: 0.14, neon: 0.0 },
+  dusk:  { top: "#161233", upper: "#3a1e4c", hUpper: "#7d385c", horizon: "#c46662", gUpper: "#28192e", gBot: "#110b16", glow: "rgba(255, 175, 120, 0.78)", glowMid: "rgba(210, 105, 130, 0.26)", gx: 0.72, gy: 0.28, neon: 0.38 },
+};
+
+function makeSkyEnvTexture(mode = "night") {
+  const st = SKY_ENV_STOPS[mode] || SKY_ENV_STOPS.night;
   const W = 512, H = 256;
   const c = document.createElement("canvas");
   c.width = W; c.height = H;
   const x = c.getContext("2d");
 
-  // Deep nocturnal sky to horizon neon glow to dark wet ground
   const g = x.createLinearGradient(0, 0, 0, H);
-  g.addColorStop(0.0, "#050611");
-  g.addColorStop(0.36, "#0c1028");
-  g.addColorStop(0.48, "#1e1a45");
-  g.addColorStop(0.51, "#27335c");
-  g.addColorStop(0.55, "#0d0d1d");
-  g.addColorStop(1.0, "#040409");
+  g.addColorStop(0.0, st.top);
+  g.addColorStop(0.36, st.upper);
+  g.addColorStop(0.48, st.hUpper);
+  g.addColorStop(0.51, st.horizon);
+  g.addColorStop(0.55, st.gUpper);
+  g.addColorStop(1.0, st.gBot);
   x.fillStyle = g;
   x.fillRect(0, 0, W, H);
 
-  // Soft overhead softbox strip for sleek car hood & roof highlights
-  const topGlow = x.createRadialGradient(W * 0.35, H * 0.16, 6, W * 0.35, H * 0.16, 130);
-  topGlow.addColorStop(0, "rgba(210, 228, 255, 0.72)");
-  topGlow.addColorStop(0.45, "rgba(110, 150, 255, 0.22)");
+  // Soft overhead / directional sky highlight for natural car paint & glass reflections
+  const topGlow = x.createRadialGradient(W * st.gx, H * st.gy, 6, W * st.gx, H * st.gy, 140);
+  topGlow.addColorStop(0, st.glow);
+  topGlow.addColorStop(0.45, st.glowMid);
   topGlow.addColorStop(1, "rgba(0,0,0,0)");
   x.fillStyle = topGlow;
-  x.fillRect(0, 0, W, H * 0.5);
+  x.fillRect(0, 0, W, H * 0.55);
 
-  // City skyline neon reflections along the horizon
+  // City skyline reflections along the horizon
   const rng = mulberry32(2026);
   const cols = ["#5ef2ff", "#b388ff", "#ff5f8a", "#ffd166", "#5ef2ff"];
   for (let i = 0; i < 36; i++) {
     const bx = (i / 36) * W;
     const bw = 8 + rng() * 14;
     const bh = 12 + rng() * 34;
-    x.fillStyle = "rgba(12, 13, 28, 0.9)";
+    x.fillStyle = mode === "day" ? "rgba(65, 82, 108, 0.55)" : "rgba(12, 13, 28, 0.85)";
     x.fillRect(bx, H * 0.5 - bh, bw, bh);
-    const col = cols[i % cols.length];
-    x.fillStyle = col;
-    x.globalAlpha = 0.75;
-    x.fillRect(bx + 1, H * 0.5 - bh + 3, bw - 2, 3);
-    if (rng() > 0.4) x.fillRect(bx + 2, H * 0.5 - bh * 0.5, bw - 4, 2);
-    x.globalAlpha = 1;
+    if (st.neon > 0.02) {
+      x.fillStyle = cols[i % cols.length];
+      x.globalAlpha = st.neon;
+      x.fillRect(bx + 1, H * 0.5 - bh + 3, bw - 2, 3);
+      if (rng() > 0.4) x.fillRect(bx + 2, H * 0.5 - bh * 0.5, bw - 4, 2);
+      x.globalAlpha = 1;
+    }
   }
 
   const t = new THREE.CanvasTexture(c);
   t.mapping = THREE.EquirectangularReflectionMapping;
   t.colorSpace = THREE.SRGBColorSpace;
+  t.generateMipmaps = true;
+  t.minFilter = THREE.LinearMipmapLinearFilter;
+  t.magFilter = THREE.LinearFilter;
   return t;
 }
 
@@ -407,7 +418,13 @@ function makeGrilleTexture() {
 export function createGfxAssets() {
   const asphalt = makeAsphaltTextures();
   const concreteTex = makeConcreteTexture();
-  const skyTex = makeSkyEnvTexture();
+  const skyEnvs = {
+    night: makeSkyEnvTexture("night"),
+    dawn: makeSkyEnvTexture("dawn"),
+    day: makeSkyEnvTexture("day"),
+    dusk: makeSkyEnvTexture("dusk"),
+  };
+  const skyTex = skyEnvs.night;
   const headBeamTex = makeHeadlightBeamTexture();
   const lampPoolTex = makeRadialSpriteTexture([
     [0, "rgba(170, 240, 255, 0.34)"],
@@ -545,6 +562,7 @@ export function createGfxAssets() {
     asphalt,
     concreteTex,
     skyTex,
+    skyEnvs,
     headBeamTex,
     smokeTex,
     sparkTex,

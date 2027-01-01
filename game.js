@@ -1077,6 +1077,26 @@ function applyTimeOfDay() {
   }
 
   const near = TOD_PRESETS[nearestPresetIdx(t)];
+  const activeEnv = highGfx ? (gfx.skyEnvs?.[near.id] || gfx.skyTex) : null;
+  if (scene.environment !== activeEnv) {
+    scene.environment = activeEnv;
+    for (const m of bodyMats.values()) {
+      m.envMap = activeEnv;
+      m.needsUpdate = true;
+    }
+  }
+  const paintEnvI = 0.85 + 0.60 * todGlow;
+  const glassEnvI = 1.05 + 0.30 * todGlow;
+  const roadEnvI = highGfx ? (0.55 + 0.80 * todGlow) : 0;
+  for (const m of bodyMats.values()) m.envMapIntensity = paintEnvI;
+  if (glb?.paints) for (const pm of glb.paints) pm.envMapIntensity = paintEnvI;
+  else if (glb?.paint) glb.paint.envMapIntensity = paintEnvI;
+  if (gfx.mats.carGlass) gfx.mats.carGlass.envMapIntensity = glassEnvI;
+  if (gfx.mats.road) gfx.mats.road.envMapIntensity = roadEnvI;
+  if (gfx.mats.lot) gfx.mats.lot.envMapIntensity = roadEnvI * 0.92;
+  if (mapMats?.road) mapMats.road.envMapIntensity = roadEnvI;
+  if (mapMats?.lot) mapMats.lot.envMapIntensity = roadEnvI * 0.92;
+
   const tb = byId("tod-btn");
   if (tb) {
     tb.textContent = near.label;
@@ -1099,7 +1119,8 @@ function applyGraphics() {
   sun.castShadow = highGfx;
   camera.far = highGfx ? 420 : 220;
   camera.updateProjectionMatrix();
-  scene.environment = highGfx ? gfx.skyTex : null;
+  const curEnv = highGfx ? (gfx.skyEnvs?.[TOD_PRESETS[nearestPresetIdx(timeOfDay)].id] || gfx.skyTex) : null;
+  scene.environment = curEnv;
   scene.fog.density = highGfx ? 0.0042 : 0.0062;
 
   gfx.mats.road.roughnessMap = highGfx ? gfx.asphalt.roughnessMap : null;
@@ -1113,8 +1134,8 @@ function applyGraphics() {
   gfx.mats.lot.needsUpdate = true;
 
   for (const m of bodyMats.values()) {
-    m.envMap = highGfx ? gfx.skyTex : null;
-    m.envMapIntensity = 1.55;
+    m.envMap = curEnv;
+    m.envMapIntensity = 1.45;
     m.needsUpdate = true;
   }
   roadReflector.mesh.visible = highGfx;
