@@ -55,8 +55,9 @@ export function makeLights({ player, night, spotEnabled = () => true, typing }) 
   show();
 
   // Runs every frame, after the game's own brake / reverse / indicator update.
-  return function update(glb) {
+  function update(glb) {
     const main = held ? "high" : mode === "low" ? (high ? "high" : "low") : mode;
+    update.main = main;
     const beamOn = main === "low" || main === "high", hi = main === "high";
     const nv = night();
     const nightAmt = typeof nv === "number" ? Math.max(0, Math.min(1, nv)) : (nv ? 1 : 0);
@@ -91,5 +92,7 @@ export function makeLights({ player, night, spotEnabled = () => true, typing }) 
       if (glb.headMats) for (const m of glb.headMats) m.emissiveIntensity = headInt;
       if (glb.tailMats) for (const m of glb.tailMats) m.emissiveIntensity = tailInt;
     }
-  };
+  }
+  update.main = mode;
+  return update;
 }

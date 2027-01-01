@@ -7,7 +7,7 @@ import * as THREE from "./vendor/three.module.min.js";
 const LAMPS = {
   civic:   { head: [0.52, 0.61, 1.83], tail: [0.56, 0.73, 1.86] },
   vios:    { head: [0.65, 0.66, 1.86], tail: [0.64, 0.81, 1.93] },
-  innova:  { head: [0.70, 0.90, 1.98], tail: [0.68, 1.02, 2.18] },
+  innova:  { head: [0.70, 0.90, 1.98], tail: [0.68, 1.11, 2.18] },
   hilux:   { head: [0.66, 0.95, 2.28], tail: [0.82, 0.85, 2.42] },
   traffic: { head: [0.60, 0.66, 2.10], tail: [0.60, 0.80, 2.10] }, // the simple built-in traffic body
 };
@@ -52,8 +52,8 @@ export function makeCarGlow(parent) {
   });
 
   return {
-    // night: 0 (day) .. 1 (night), brake: 0 .. 1
-    update(camera, { night = 1, brake = 0, vehicle = "civic", show = true } = {}) {
+    // night: 0 (day) .. 1 (night), brake: 0 .. 1, head/tail: 0 (off) .. 1+
+    update(camera, { night = 1, brake = 0, head: headAmt = 1, tail: tailAmt = 1, vehicle = "civic", show = true } = {}) {
       root.visible = show;
       if (!show) return;
       const p = LAMPS[vehicle] || LAMPS.civic;
@@ -66,6 +66,8 @@ export function makeCarGlow(parent) {
 
       for (const s of lamps) {
         const { end, side } = s.userData;
+        const lampOn = end > 0 ? headAmt > 0.01 : (tailAmt > 0.01 || braking);
+        if (!lampOn) { s.visible = false; continue; }
         const [halfX, y, reach] = end > 0 ? p.head : p.tail;
         const x = side * halfX, z = end * reach;
         const dx = _cam.x - x, dy = _cam.y - y, dz = _cam.z - z;
@@ -76,9 +78,10 @@ export function makeCarGlow(parent) {
         if (!s.visible) continue;
         const pull = Math.min(PULL, d * 0.5) / d;
         s.position.set(x + dx * pull, y + dy * pull, z + dz * pull);
-        const size = end > 0 ? 0.5 + 0.65 * n : 0.4 + 0.3 * n + (braking ? 0.35 : 0);
+        const tailBase = tailAmt > 0.01 ? (0.25 + 0.35 * n) * tailAmt : 0;
+        const size = end > 0 ? (0.5 + 0.65 * n) * Math.min(1.15, 0.55 + 0.45 * headAmt) : (tailAmt > 0.01 ? 0.4 + 0.3 * n : 0.35) + (braking ? 0.35 : 0);
         s.scale.set(size, size, 1);
-        s.material.opacity = facing * (end > 0 ? 0.2 + 0.75 * n : 0.25 + 0.35 * n + (braking ? 0.4 : 0));
+        s.material.opacity = facing * (end > 0 ? (0.2 + 0.75 * n) * headAmt : Math.min(1, tailBase + (braking ? 0.55 : 0)));
       }
     },
     dispose() {

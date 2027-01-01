@@ -2278,8 +2278,11 @@ function frame(now) {
   if (!skipPausedRender) {
     if (state === "paused") updateCamera(0);
     renderer.info.reset();
-    // Light bloom: every graphics tier, including Low.
-    playerGlow.update(camera, { night: todGlow, brake: car.brakeAmt, vehicle: car.vehicleId, show: !inCar });
+    // Light bloom: every graphics tier, including Low; respects OFF / PARK / LOW / HIGH switch.
+    const lm = updateLights.main || "low";
+    const headAmt = lm === "off" ? 0 : lm === "park" ? 0.45 : lm === "high" ? 1.15 : 1;
+    const tailAmt = lm === "off" ? 0 : 1;
+    playerGlow.update(camera, { night: todGlow, brake: car.brakeAmt, head: headAmt, tail: tailAmt, vehicle: car.vehicleId, show: !inCar });
     for (const tc of trafficCars) if (tc.mesh.visible) tc.glow.update(camera, { night: todGlow, vehicle: "traffic" });
     if (inCar) {
       cockpit.update(car, player.wheelSpin.rotation.z, dt, todGlow > 0.25);
