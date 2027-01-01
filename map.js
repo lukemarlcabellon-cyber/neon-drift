@@ -186,7 +186,7 @@ function mulberry32(seed) {
 }
 
 function makeAsphaltTextures() {
-  const S = 256;
+  const S = 512;
   const diffC = document.createElement("canvas"), bumpC = document.createElement("canvas"), roughC = document.createElement("canvas");
   diffC.width = diffC.height = bumpC.width = bumpC.height = roughC.width = roughC.height = S;
   const dx = diffC.getContext("2d"), bx = bumpC.getContext("2d"), rx = roughC.getContext("2d");
@@ -197,32 +197,98 @@ function makeAsphaltTextures() {
     for (let x = 0; x < S; x++) {
       const ux = (x / S) * Math.PI * 2, i = (y * S + x) * 4;
       const wave = 0.5 + 0.22 * Math.sin(ux * 2 + 0.4) * Math.cos(uy * 2 - 0.7) + 0.16 * Math.sin(ux * 3 - uy * 2 + 1.3) + 0.12 * Math.cos(ux + uy * 3 - 0.5);
-      const grain = (rng() - 0.5) * 18, speck = rng() > 0.93 ? 12 : rng() < 0.06 ? -8 : 0;
-      const damp = wave > 0.68 ? (wave - 0.68) / 0.32 : 0;
-      const base = Math.max(14, Math.min(54, Math.round(25 + grain * 0.4 + speck * 0.4)));
-      dImg.data[i] = base; dImg.data[i + 1] = base; dImg.data[i + 2] = Math.min(68, base + 6); dImg.data[i + 3] = 255;
-      const bVal = Math.max(0, Math.min(255, Math.round(128 + grain * 2.0 + speck * 1.6)));
+      const grain = (rng() - 0.5) * 20, speck = rng() > 0.92 ? 14 : rng() < 0.07 ? -10 : 0;
+      const damp = wave > 0.66 ? (wave - 0.66) / 0.34 : 0;
+      const base = Math.max(15, Math.min(58, Math.round(26 + grain * 0.38 + speck * 0.42 - damp * 5)));
+      dImg.data[i] = base; dImg.data[i + 1] = base; dImg.data[i + 2] = Math.min(70, base + 5); dImg.data[i + 3] = 255;
+      const bVal = Math.max(0, Math.min(255, Math.round((128 + grain * 2.2 + speck * 1.8) * (1 - damp * 0.45) + damp * 124)));
       bImg.data[i] = bImg.data[i + 1] = bImg.data[i + 2] = bVal; bImg.data[i + 3] = 255;
-      const rVal = Math.max(110, Math.min(238, Math.round(200 - damp * 55 + grain * 0.5)));
+      const rVal = Math.max(108, Math.min(240, Math.round(204 - damp * 78 + grain * 0.55)));
       rImg.data[i] = rImg.data[i + 1] = rImg.data[i + 2] = rVal; rImg.data[i + 3] = 255;
     }
   }
   dx.putImageData(dImg, 0, 0); bx.putImageData(bImg, 0, 0); rx.putImageData(rImg, 0, 0);
-  const wrap = (c, srgb) => { const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; };
+  const wrap = (c, srgb) => {
+    const t = new THREE.CanvasTexture(c);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+    t.generateMipmaps = true;
+    t.minFilter = THREE.LinearMipmapLinearFilter;
+    t.magFilter = THREE.LinearFilter;
+    t.anisotropy = 4;
+    return t;
+  };
   return { map: wrap(diffC, true), bumpMap: wrap(bumpC, false), roughnessMap: wrap(roughC, false) };
 }
 
-function makeConcreteTexture() {
-  const S = 128, c = document.createElement("canvas");
+function makeGroundTexture() {
+  const S = 256, c = document.createElement("canvas");
   c.width = c.height = S;
-  const x = c.getContext("2d"), rng = mulberry32(404);
-  x.fillStyle = "#222338"; x.fillRect(0, 0, S, S);
-  for (let i = 0; i < 1400; i++) { const v = 26 + Math.floor(rng() * 24); x.fillStyle = `rgb(${v},${v},${v + 12})`; x.fillRect(rng() * S, rng() * S, 2, 2); }
-  x.strokeStyle = "rgba(10,10,18,0.65)"; x.lineWidth = 2;
-  for (let y = 0; y < S; y += 32) { x.beginPath(); x.moveTo(0, y); x.lineTo(S, y); x.stroke(); }
-  for (let xp = 0; xp < S; xp += 64) { x.beginPath(); x.moveTo(xp, 0); x.lineTo(xp, S); x.stroke(); }
+  const x = c.getContext("2d"), img = x.createImageData(S, S), rng = mulberry32(2048);
+  for (let py = 0; py < S; py++) {
+    const uy = (py / S) * Math.PI * 2;
+    for (let px = 0; px < S; px++) {
+      const ux = (px / S) * Math.PI * 2, i = (py * S + px) * 4;
+      const patch = 0.5 + 0.28 * Math.sin(ux * 2 + uy) + 0.22 * Math.cos(ux - uy * 2 + 0.8);
+      const n = (rng() - 0.5) * 16;
+      const r = Math.max(20, Math.min(88, Math.round(40 + patch * 16 + n)));
+      const g = Math.max(24, Math.min(98, Math.round(47 + patch * 20 + n)));
+      const b = Math.max(20, Math.min(82, Math.round(38 + patch * 10 + n * 0.8)));
+      img.data[i] = r; img.data[i + 1] = g; img.data[i + 2] = b; img.data[i + 3] = 255;
+    }
+  }
+  x.putImageData(img, 0, 0);
   const t = new THREE.CanvasTexture(c);
   t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace;
+  t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.anisotropy = 4;
+  return t;
+}
+
+function makeBarkTexture() {
+  const S = 128, c = document.createElement("canvas");
+  c.width = c.height = S;
+  const x = c.getContext("2d"), rng = mulberry32(712);
+  x.fillStyle = "#4a372d"; x.fillRect(0, 0, S, S);
+  for (let i = 0; i < 180; i++) {
+    const px = rng() * S, py = rng() * S, h = 14 + rng() * 32;
+    const v = rng() > 0.5 ? 24 : -18;
+    x.fillStyle = `rgb(${74 + v},${55 + v},${45 + Math.round(v * 0.7)})`;
+    x.fillRect(px, py, 2 + rng() * 2, h);
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace;
+  t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter;
+  return t;
+}
+
+function makeFoliageTexture() {
+  const S = 128, c = document.createElement("canvas");
+  c.width = c.height = S;
+  const x = c.getContext("2d"), rng = mulberry32(919);
+  x.fillStyle = "#2d5c46"; x.fillRect(0, 0, S, S);
+  for (let i = 0; i < 650; i++) {
+    const d = Math.round((rng() - 0.5) * 34);
+    x.fillStyle = `rgb(${40 + d},${86 + d},${64 + Math.round(d * 0.7)})`;
+    x.fillRect(rng() * S, rng() * S, 3 + rng() * 3, 2 + rng() * 3);
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace;
+  t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter;
+  return t;
+}
+
+function makeConcreteTexture() {
+  const S = 256, c = document.createElement("canvas");
+  c.width = c.height = S;
+  const x = c.getContext("2d"), rng = mulberry32(404);
+  x.fillStyle = "#3c3e4d"; x.fillRect(0, 0, S, S);
+  for (let i = 0; i < 3600; i++) { const v = 46 + Math.floor(rng() * 34); x.fillStyle = `rgb(${v},${v + 2},${v + 8})`; x.fillRect(rng() * S, rng() * S, 2, 2); }
+  x.strokeStyle = "rgba(14,14,22,0.52)"; x.lineWidth = 2;
+  for (let y = 0; y < S; y += 64) { x.beginPath(); x.moveTo(0, y); x.lineTo(S, y); x.stroke(); }
+  for (let xp = 0; xp < S; xp += 128) { x.beginPath(); x.moveTo(xp, 0); x.lineTo(xp, S); x.stroke(); }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace;
+  t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.anisotropy = 4;
   return t;
 }
 
@@ -293,31 +359,34 @@ function makePMarkerTexture() {
 
 export function createMapMaterials() {
   const asphalt = makeAsphaltTextures();
+  const groundTex = makeGroundTexture();
+  const barkTex = makeBarkTexture();
+  const foliageTex = makeFoliageTexture();
   const concreteTex = makeConcreteTexture();
   const lampPoolTex = makeRadialSpriteTexture([[0, "rgba(170,240,255,0.34)"], [0.45, "rgba(120,200,255,0.12)"], [1, "rgba(0,0,0,0)"]]);
   const lampHaloTex = makeRadialSpriteTexture([[0, "rgba(220,250,255,0.85)"], [0.3, "rgba(94,242,255,0.32)"], [1, "rgba(0,0,0,0)"]]);
   const bldgVariants = [0, 1, 2].map((v) => {
     const bt = makeBuildingTextures(v);
-    return new THREE.MeshStandardMaterial({ map: bt.map, emissive: new THREE.Color(0xffffff), emissiveMap: bt.emissiveMap, emissiveIntensity: 1.25, roughness: 0.55, metalness: 0.25 });
+    return new THREE.MeshStandardMaterial({ map: bt.map, emissive: new THREE.Color(0xffffff), emissiveMap: bt.emissiveMap, emissiveIntensity: 1.25, roughness: 0.58, metalness: 0.22 });
   });
   return {
-    ground: new THREE.MeshStandardMaterial({ map: asphalt.map, bumpMap: asphalt.bumpMap, bumpScale: 0.012, color: 0x3b3a54, roughness: 0.96, metalness: 0.05 }),
-    road: new THREE.MeshStandardMaterial({ map: asphalt.map, bumpMap: asphalt.bumpMap, bumpScale: 0.018, roughnessMap: asphalt.roughnessMap, color: 0x76788e, roughness: 0.82, metalness: 0.14 }),
-    lot: new THREE.MeshStandardMaterial({ map: asphalt.map, bumpMap: asphalt.bumpMap, bumpScale: 0.016, roughnessMap: asphalt.roughnessMap, color: 0x666882, roughness: 0.84, metalness: 0.14 }),
-    curb: new THREE.MeshStandardMaterial({ map: concreteTex, bumpMap: concreteTex, bumpScale: 0.015, color: 0x9aa0be, roughness: 0.82, metalness: 0.08 }),
-    sidewalk: new THREE.MeshStandardMaterial({ map: concreteTex, bumpMap: concreteTex, bumpScale: 0.01, color: 0x6e7391, roughness: 0.88, metalness: 0.06 }),
+    ground: new THREE.MeshStandardMaterial({ map: groundTex, bumpMap: asphalt.bumpMap, bumpScale: 0.015, color: 0x5c685e, roughness: 0.96, metalness: 0.02 }),
+    road: new THREE.MeshStandardMaterial({ map: asphalt.map, bumpMap: asphalt.bumpMap, bumpScale: 0.020, roughnessMap: asphalt.roughnessMap, color: 0x76788e, roughness: 0.84, metalness: 0.12 }),
+    lot: new THREE.MeshStandardMaterial({ map: asphalt.map, bumpMap: asphalt.bumpMap, bumpScale: 0.018, roughnessMap: asphalt.roughnessMap, color: 0x666882, roughness: 0.86, metalness: 0.12 }),
+    curb: new THREE.MeshStandardMaterial({ map: concreteTex, bumpMap: concreteTex, bumpScale: 0.015, color: 0xa2a7be, roughness: 0.86, metalness: 0.05 }),
+    sidewalk: new THREE.MeshStandardMaterial({ map: concreteTex, bumpMap: concreteTex, bumpScale: 0.01, color: 0x767b92, roughness: 0.90, metalness: 0.04 }),
     crosswalk: new THREE.MeshStandardMaterial({ color: 0xd9e0f7, emissive: 0x1a2238, roughness: 0.65 }),
     bldgVariants,
-    bldgRoof: new THREE.MeshStandardMaterial({ color: 0x121326, roughness: 0.88, metalness: 0.15 }),
-    lampPole: new THREE.MeshStandardMaterial({ color: 0x23273d, roughness: 0.42, metalness: 0.72 }),
+    bldgRoof: new THREE.MeshStandardMaterial({ map: asphalt.map, color: 0x1e2030, roughness: 0.92, metalness: 0.06 }),
+    lampPole: new THREE.MeshStandardMaterial({ color: 0x2b3144, roughness: 0.48, metalness: 0.68 }),
     lampHead: new THREE.MeshBasicMaterial({ color: new THREE.Color(1.4, 2.2, 2.5), toneMapped: true }),
     lampPool: new THREE.MeshBasicMaterial({ map: lampPoolTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }),
     lampHalo: new THREE.SpriteMaterial({ map: lampHaloTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.7 }),
-    trunk: new THREE.MeshStandardMaterial({ color: 0x3b2a26, roughness: 0.92 }),
-    foliage1: new THREE.MeshStandardMaterial({ color: 0x163c45, emissive: 0x041118, roughness: 0.82 }),
-    foliage2: new THREE.MeshStandardMaterial({ color: 0x1f4f54, emissive: 0x05151c, roughness: 0.8 }),
-    barrier: new THREE.MeshStandardMaterial({ map: makeStripeTexture(), roughness: 0.68 }),
-    darkTrim: new THREE.MeshStandardMaterial({ color: 0x2a2d4e, roughness: 0.55, metalness: 0.4 }),
+    trunk: new THREE.MeshStandardMaterial({ map: barkTex, bumpMap: barkTex, bumpScale: 0.025, color: 0x7b6356, roughness: 0.94, metalness: 0.0 }),
+    foliage1: new THREE.MeshStandardMaterial({ map: foliageTex, color: 0x528068, emissive: 0x030c08, roughness: 0.84, metalness: 0.0 }),
+    foliage2: new THREE.MeshStandardMaterial({ map: foliageTex, color: 0x679976, emissive: 0x04100a, roughness: 0.82, metalness: 0.0 }),
+    barrier: new THREE.MeshStandardMaterial({ map: makeStripeTexture(), roughness: 0.74, metalness: 0.05 }),
+    darkTrim: new THREE.MeshStandardMaterial({ color: 0x2e324a, roughness: 0.50, metalness: 0.45 }),
     edgeCyan: new THREE.MeshBasicMaterial({ color: 0x5ef2ff }),
     edgePurple: new THREE.MeshBasicMaterial({ color: 0xb388ff }),
     dash: new THREE.MeshBasicMaterial({ color: 0xb7bce6 }),
