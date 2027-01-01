@@ -798,6 +798,7 @@ document.addEventListener("input", (e) => {
   if (!key) return;
   view[key] = key === "mouse" ? e.target.checked : Number(e.target.value);
   try { localStorage.setItem("neondrift_view", JSON.stringify(view)); } catch (err) { /* ignore */ }
+  markPauseDirty();
 });
 
 // Suspension: the body rides on damped springs while the wheels stay on the road.
@@ -986,6 +987,7 @@ function applyTimeOfDay() {
     tb.textContent = p.label;
     tb.title = `Time of day: ${p.id} (T)`;
   }
+  markPauseDirty();
 }
 function cycleTimeOfDay() {
   todIdx = (todIdx + 1) % TOD_PRESETS.length;
@@ -1039,8 +1041,11 @@ function applyGraphics() {
 
   applyTimeOfDay();
   const b = byId("gfx-btn");
-  b.textContent = highGfx ? "HI" : "LO";
-  b.title = `Graphics: ${highGfx ? "High" : "Low"}`;
+  if (b) {
+    b.textContent = highGfx ? "HI" : "LO";
+    b.title = `Graphics: ${highGfx ? "High" : "Low"}`;
+  }
+  markPauseDirty();
 }
 
 function toggleFullscreen() {
@@ -1251,10 +1256,12 @@ function syncUi() {
   touchControls.classList.toggle("hidden", state !== "playing");
   for (const h of hudChEls) h.classList.toggle("hidden", !(mode === "challenge" && inGame));
   camBtn.classList.toggle("hidden", !inGame);
-  transBtn.classList.toggle("hidden", !inGame);
-  const _tm = car.trans || (car.auto ? "auto" : "manual");
-  transBtn.textContent = _tm === "cvt" ? "C" : _tm === "auto" ? "A" : _tm === "clutch" ? "H" : "M";
-  transBtn.setAttribute("aria-label", `Gearbox: ${_tm}. Tap to cycle Auto / CVT / Manual Clutch`);
+  if (transBtn) {
+    transBtn.classList.toggle("hidden", !inGame);
+    const _tm = car.trans || (car.auto ? "auto" : "manual");
+    transBtn.textContent = _tm === "cvt" ? "C" : _tm === "auto" ? "A" : _tm === "clutch" ? "H" : "M";
+    transBtn.setAttribute("aria-label", `Gearbox: ${_tm}. Tap to cycle Auto / CVT / Manual Clutch`);
+  }
   gaugesEl.classList.toggle("hidden", camMode === "fp" || !inGame);
   lcBtn.classList.toggle("hidden", !(inGame && mode === "roam"));
   lcBtn.classList.toggle("armed", launch.armed || launch.run);
@@ -1322,6 +1329,7 @@ function showMenu() {
     <div class="btn-stack">
       <button class="btn" type="button" data-action="roam">Free Roam</button>
       <button class="btn btn-ghost" type="button" data-action="levels">Parking Challenges</button>
+      <button class="btn btn-ghost" type="button" data-action="settings">Settings</button>
     </div>
   `);
   syncUi();
@@ -1359,6 +1367,62 @@ function showLevels() {
   syncUi();
 }
 
+let pauseDirty = true;
+function markPauseDirty() { pauseDirty = true; }
+function transLabel() {
+  const tm = car.trans || (car.auto ? "auto" : "manual");
+  return tm === "cvt" ? "CVT" : tm === "auto" ? "Automatic" : tm === "clutch" ? "Manual (Clutch)" : "Semi-Auto";
+}
+function settingsHtml(isPause) {
+  const tm = car.trans || (car.auto ? "auto" : "manual");
+  const isManual = tm === "clutch" || car.baseTrans === "clutch";
+  const todName = { night: "Night", dusk: "Dusk", day: "Day" }[TOD_PRESETS[todIdx].id] || "Night";
+  const canFull = !!document.documentElement.requestFullscreen;
+  const canTilt = isTouch || typeof DeviceOrientationEvent !== "undefined";
+  return `
+    <div class="settings-group">
+      <p class="settings-heading">Driving</p>
+      <button class="btn btn-ghost setting-row" type="button" data-action="trans"><span>Transmission</span><span class="setting-val">${transLabel()}</span></button>
+      <button class="btn btn-ghost setting-row" type="button" data-action="drv"><span>Wheel drive</span><span class="setting-val">${(car.drivetrain || "fwd").toUpperCase()}</span></button>
+      ${isManual ? `<button class="btn btn-ghost setting-row" type="button" data-action="antistall"><span>Anti-stall assist</span><span class="setting-val">${car.antiStall ? "On" : "Off"}</span></button>` : ""}
+      ${canTilt ? `<button class="btn btn-ghost setting-row" type="button" data-action="tilt"><span>Tilt steering</span><span class="setting-val">${tilt.on ? "On" : "Off"}</span></button>` : ""}
+      <button class="btn btn-ghost setting-row" type="button" data-action="vehicle"><span>Vehicle</span><span class="setting-val">${getVehicle(car.vehicleId).name}</span></button>
+      <label><input type="checkbox" data-view="mouse" ${view.mouse ? "checked" : ""}> Steer with mouse</label>
+      <label>Mouse sensitivity <input type="range" data-view="sens" min="50" max="200" step="10" value="${view.sens}"></label>
+      <button class="btn btn-ghost setting-row" type="button" data-action="controls"><span>Controls</span><span class="setting-val">Keys &amp; Touch</span></button>
+    </div>
+    <div class="settings-group">
+      <p class="settings-heading">Display</p>
+      ${isPause ? `<button class="btn btn-ghost setting-row" type="button" data-action="camera"><span>Camera</span><span class="setting-val">${CAM_NAMES[camMode]}</span></button>` : ""}
+      <label>Seat height <input type="range" data-view="seat" min="-8" max="10" value="${view.seat}"></label>
+      <label>Field of view <input type="range" data-view="fov" min="-10" max="12" value="${view.fov}"></label>
+      <button class="btn btn-ghost setting-row" type="button" data-action="tod"><span>Time of day</span><span class="setting-val">${todName}</span></button>
+      <button class="btn btn-ghost setting-row" type="button" data-action="gfx"><span>Graphics quality</span><span class="setting-val">${highGfx ? "High" : "Low"}</span></button>
+      <button class="btn btn-ghost setting-row" type="button" data-action="fpscap"><span>FPS cap</span><span class="setting-val">${fpsCap ? fpsCap + " FPS" : "Unlimited"}</span></button>
+      ${canFull ? `<button class="btn btn-ghost setting-row" type="button" data-action="fullscreen"><span>Fullscreen</span><span class="setting-val">${document.fullscreenElement ? "On" : "Off"}</span></button>` : ""}
+      <button class="btn btn-ghost setting-row" type="button" data-action="perf"><span>Perf HUD</span><span class="setting-val">${perfHud && !perfHud.classList.contains("hidden") ? "On" : "Off"}</span></button>
+    </div>
+    <div class="settings-group">
+      <p class="settings-heading">Sound</p>
+      <button class="btn btn-ghost setting-row" type="button" data-action="mute"><span>Sound</span><span class="setting-val">${sound.isMuted() ? "Muted" : "On"}</span></button>
+    </div>
+  `;
+}
+function showSettings() {
+  showOverlay(`
+    <p class="eyebrow">Settings</p>
+    <h1>Preferences</h1>
+    ${settingsHtml(false)}
+    <div class="btn-stack">
+      <button class="btn" type="button" data-action="menu">Back to menu</button>
+    </div>
+  `);
+  syncUi();
+}
+function refreshSettingsView() {
+  if (state === "paused") showPaused();
+  else if (state === "menu") showSettings();
+}
 function showPaused() {
   showOverlay(`
     <p class="eyebrow">Paused</p>
@@ -1367,15 +1431,9 @@ function showPaused() {
     <div class="btn-stack">
       <button class="btn" type="button" data-action="resume">Resume</button>
       <button class="btn btn-ghost" type="button" data-action="restart">Restart</button>
-      <label><input type="checkbox" data-view="mouse" ${view.mouse ? "checked" : ""}> Steer with mouse</label>
-      <label>Mouse sensitivity <input type="range" data-view="sens" min="50" max="200" step="10" value="${view.sens}"></label>
-      <label>Seat height <input type="range" data-view="seat" min="-8" max="10" value="${view.seat}"></label>
-      <label>Field of view <input type="range" data-view="fov" min="-10" max="12" value="${view.fov}"></label>
-      <button class="btn btn-ghost" type="button" data-action="camera">Camera: ${CAM_NAMES[camMode]}</button>
-      <button class="btn btn-ghost" type="button" data-action="controls">Controls</button>
-      <button class="btn btn-ghost" type="button" data-action="fpscap">FPS Cap: ${fpsCap ? fpsCap : "Unlimited"}</button>
-      <button class="btn btn-ghost" type="button" data-action="perf">Perf HUD: ${perfHud && !perfHud.classList.contains("hidden") ? "On" : "Off"}</button>
-      <button class="btn btn-ghost" type="button" data-action="trans">Gearbox: ${(car.trans || (car.auto ? "auto" : "manual")) === "cvt" ? "CVT" : (car.trans || (car.auto ? "auto" : "manual")) === "auto" ? "Automatic" : "Manual"}</button>
+    </div>
+    ${settingsHtml(true)}
+    <div class="btn-stack">
       <button class="btn btn-ghost" type="button" data-action="menu">Back to menu</button>
     </div>
   `);
@@ -1436,6 +1494,7 @@ function pauseGame() {
   sound.stop();
   clearInput();
   resetLaunch(false);
+  markPauseDirty();
   showPaused();
 }
 
@@ -1491,6 +1550,7 @@ function cycleCamera() {
   resetOrbit();
   snapPose();
   syncUi();
+  markPauseDirty();
   if (state === "paused") showPaused();
 }
 
@@ -1500,7 +1560,8 @@ function toggleTransmission() {
   setGearboxType(car, next);
   if (next !== "clutch") input.clutch = false;
   syncUi();
-  if (state === "paused") showPaused();
+  markPauseDirty();
+  refreshSettingsView();
 }
 
 // ---------- Update ----------
@@ -1959,16 +2020,21 @@ function frame(now) {
   for (const [vid, vg] of Object.entries(variantGroups)) vg.visible = vid === activeId && !inCar;
   player.interior.visible = !!inCar;
   syncModel(inCar);
-  renderer.info.reset();
-  if (inCar) {
-    cockpit.update(car, player.wheelSpin.rotation.z, dt, TOD_PRESETS[todIdx].glow > 0);
-    cockpit.render(renderer, scene, camera);
+  const skipPausedRender = state === "paused" && !picker?.open && !pauseDirty;
+  if (!skipPausedRender) {
+    if (state === "paused") updateCamera(0);
+    renderer.info.reset();
+    if (inCar) {
+      cockpit.update(car, player.wheelSpin.rotation.z, dt, TOD_PRESETS[todIdx].glow > 0);
+      cockpit.render(renderer, scene, camera);
+    }
+    if (highGfx && roadReflector.mesh.visible && shadowTick % 3 === 1) {
+      roadReflector.render(renderer, scene, camera, worldGroup, player);
+    }
+    if (picker?.open) picker.render(renderer);
+    else renderer.render(scene, camera);
+    if (state === "paused") pauseDirty = false;
   }
-  if (highGfx && roadReflector.mesh.visible && shadowTick % 3 === 1) {
-    roadReflector.render(renderer, scene, camera, worldGroup, player);
-  }
-  if (picker?.open) picker.render(renderer);
-  else renderer.render(scene, camera);
   if (perfHud && !perfHud.classList.contains("hidden")) {
     perfFrames++;
     perfMsSum += performance.now() - fStart;
@@ -2239,6 +2305,7 @@ panel.addEventListener("click", (e) => {
   const act = b.dataset.action;
   if (act === "roam") startFreeRoam();
   else if (act === "levels") showLevels();
+  else if (act === "settings") showSettings();
   else if (act === "level") startChallenge(Number(b.dataset.level));
   else if (act === "menu") showMenu();
   else if (act === "resume") resumeGame();
@@ -2248,14 +2315,46 @@ panel.addEventListener("click", (e) => {
   } else if (act === "next") startChallenge(levelIndex + 1);
   else if (act === "camera") cycleCamera();
   else if (act === "trans") toggleTransmission();
-  else if (act === "controls") openControlsModal("keys");
+  else if (act === "drv") {
+    const cur = car.drivetrain || "fwd";
+    car.drivetrain = cur === "fwd" ? "rwd" : cur === "rwd" ? "awd" : "fwd";
+    try { localStorage.setItem("neondrift_drv", car.drivetrain); } catch (err) { /* ignore */ }
+    syncDrvBtn();
+    refreshSettingsView();
+  } else if (act === "antistall") {
+    car.antiStall = !car.antiStall;
+    try { localStorage.setItem("neondrift_antistall", car.antiStall ? "1" : "0"); } catch (err) { /* ignore */ }
+    syncUi();
+    refreshSettingsView();
+  } else if (act === "tilt") {
+    setTilt(!tilt.on).then(() => refreshSettingsView());
+  } else if (act === "vehicle") {
+    returnToAfterPick = state === "paused" ? "paused" : "settings";
+    resumeAfterPick = false;
+    picker.show();
+  } else if (act === "tod") {
+    cycleTimeOfDay();
+    refreshSettingsView();
+  } else if (act === "gfx") {
+    highGfx = !highGfx;
+    try { localStorage.setItem("neondrift_gfx", highGfx ? "high" : "low"); } catch (err) { /* ignore */ }
+    applyGraphics();
+    refreshSettingsView();
+  } else if (act === "fullscreen") {
+    toggleFullscreen();
+    setTimeout(refreshSettingsView, 120);
+  } else if (act === "mute") {
+    sound.setMuted(!sound.isMuted());
+    syncMuteBtn();
+    refreshSettingsView();
+  } else if (act === "controls") openControlsModal("keys");
   else if (act === "fpscap") {
     fpsCap = fpsCap === 0 ? 60 : fpsCap === 60 ? 30 : 0;
-    try { localStorage.setItem("neondrift_fps_cap", String(fpsCap)); } catch (e) { /* ignore */ }
-    if (state === "paused") showPaused();
+    try { localStorage.setItem("neondrift_fps_cap", String(fpsCap)); } catch (err) { /* ignore */ }
+    refreshSettingsView();
   } else if (act === "perf") {
     if (perfHud) perfHud.classList.toggle("hidden");
-    if (state === "paused") showPaused();
+    refreshSettingsView();
   }
 });
 
@@ -2266,18 +2365,13 @@ pauseBtn.addEventListener("click", () => {
 });
 camBtn.addEventListener("click", () => { camBtn.blur(); if (state === "playing" || state === "paused") cycleCamera(); });
 lcBtn.addEventListener("click", () => { lcBtn.blur(); sound.wake(); toggleLaunch(); });
-transBtn.addEventListener("click", () => { transBtn.blur(); toggleTransmission(); });
+if (transBtn) transBtn.addEventListener("click", () => { transBtn.blur(); toggleTransmission(); });
 if (ignBtn) {
   ignBtn.addEventListener("pointerdown", (e) => { e.preventDefault(); ignBtn.blur(); beginIgnAction(); });
   for (const ev of ["pointerup", "pointercancel", "pointerleave"]) ignBtn.addEventListener(ev, endIgnAction);
   ignBtn.addEventListener("contextmenu", (e) => e.preventDefault());
 }
 if (drvBtn) {
-  try {
-    const savedDrv = localStorage.getItem("neondrift_drv");
-    if (savedDrv === "fwd" || savedDrv === "rwd" || savedDrv === "awd") car.drivetrain = savedDrv;
-  } catch (e) { /* ignore */ }
-  syncDrvBtn();
   drvBtn.addEventListener("click", () => {
     drvBtn.blur();
     const cur = car.drivetrain || "fwd";
@@ -2286,8 +2380,13 @@ if (drvBtn) {
     syncDrvBtn();
   });
 }
+try {
+  const savedDrv = localStorage.getItem("neondrift_drv");
+  if (savedDrv === "fwd" || savedDrv === "rwd" || savedDrv === "awd") car.drivetrain = savedDrv;
+} catch (e) { /* ignore */ }
+syncDrvBtn();
+try { car.antiStall = localStorage.getItem("neondrift_antistall") === "1"; } catch (e) { /* ignore */ }
 if (antiStallBtn) {
-  try { car.antiStall = localStorage.getItem("neondrift_antistall") === "1"; } catch (e) { /* ignore */ }
   antiStallBtn.addEventListener("click", () => {
     antiStallBtn.blur();
     car.antiStall = !car.antiStall;
@@ -2358,14 +2457,18 @@ for (const ev of ["pointerup", "pointercancel", "lostpointercapture"]) {
 hsGrid.addEventListener("contextmenu", (e) => e.preventDefault());
 
 function syncMuteBtn() {
+  if (!muteBtn) return;
   muteBtn.classList.toggle("muted", sound.isMuted());
   muteBtn.setAttribute("aria-label", sound.isMuted() ? "Unmute sound" : "Mute sound");
 }
 for (const [id, s] of [["sig-l", -1], ["sig-r", 1]]) {
   byId(id).addEventListener("click", (e) => { e.currentTarget.blur(); setSignal(s); });
 }
-byId("full-btn").addEventListener("click", (e) => { e.currentTarget.blur(); toggleFullscreen(); });
-if (!document.documentElement.requestFullscreen) byId("full-btn").classList.add("hidden");
+const fullBtnEl = byId("full-btn");
+if (fullBtnEl) {
+  fullBtnEl.addEventListener("click", (e) => { e.currentTarget.blur(); toggleFullscreen(); });
+  if (!document.documentElement.requestFullscreen) fullBtnEl.classList.add("hidden");
+}
 // ---------- GLB car bodies, paint and car selection ----------
 const BASE_SIZE = { hw: CAR.hw, hl: CAR.hl };
 let glb = null, glbId = null;
@@ -2383,10 +2486,12 @@ function paintCar() {
   if (glb?.paints) { for (const pm of glb.paints) pm.color.set(col); }
   else glb?.paint?.color.set(col);
   cockpit?.setPaint?.(col);
+  markPauseDirty();
 }
 function setPaint(id, col) {
   try { localStorage.setItem(`neondrift_paint_${id}`, col); } catch (e) { /* ignore */ }
   paintCar();
+  markPauseDirty();
 }
 const loadBox = document.createElement("div");
 loadBox.className = "car-load";
@@ -2437,7 +2542,7 @@ function syncModel(inCar) {
     w.pivot.visible = !inCar;
   }
 }
-let picker = null, resumeAfterPick = false;
+let picker = null, resumeAfterPick = false, returnToAfterPick = null;
 function previewCar() {
   const g = new THREE.Group();
   if (glb) {
@@ -2474,6 +2579,7 @@ function applyVehicle(id) {
   try { localStorage.setItem("neondrift_car", spec.id); } catch (e) { /* ignore */ }
   if (glbId !== spec.id || (!glb && spec.model)) useModel(spec.id);
   paintCar();
+  markPauseDirty();
 }
 function cycleVehicle() {
   const idx = VEHICLE_ORDER.indexOf(car.vehicleId || "civic");
@@ -2484,7 +2590,8 @@ try {
   if (savedCar) applyVehicle(savedCar);
   else applyVehicle("civic");
 } catch (e) { applyVehicle("civic"); }
-byId("car-btn").addEventListener("click", (e) => {
+const carBtnEl = byId("car-btn");
+if (carBtnEl) carBtnEl.addEventListener("click", (e) => {
   e.currentTarget.blur();
   resumeAfterPick = state === "playing";
   if (resumeAfterPick) pauseGame();
@@ -2494,20 +2601,27 @@ picker = makePicker({
   wrap: canvas.parentElement, specs: Object.fromEntries(VEHICLE_ORDER.map((v) => [v, getVehicle(v)])),
   order: VEHICLE_ORDER, current: () => car.vehicleId, choose: applyVehicle, paintOf, setPaint,
   preview: previewCar, env: scene.environment,
-  onClose: () => { if (resumeAfterPick) resumeGame(); },
+  onClose: () => {
+    markPauseDirty();
+    if (returnToAfterPick === "paused") { returnToAfterPick = null; showPaused(); }
+    else if (returnToAfterPick === "settings") { returnToAfterPick = null; showSettings(); }
+    else if (resumeAfterPick) { resumeAfterPick = false; resumeGame(); }
+  },
 });
-byId("tod-btn").addEventListener("click", (e) => {
+const todBtnEl = byId("tod-btn");
+if (todBtnEl) todBtnEl.addEventListener("click", (e) => {
   e.currentTarget.blur();
   cycleTimeOfDay();
 });
-byId("gfx-btn").addEventListener("click", (e) => {
+const gfxBtnEl = byId("gfx-btn");
+if (gfxBtnEl) gfxBtnEl.addEventListener("click", (e) => {
   e.currentTarget.blur();
   highGfx = !highGfx;
   try { localStorage.setItem("neondrift_gfx", highGfx ? "high" : "low"); } catch (err) { /* ignore */ }
   applyGraphics();
 });
 applyGraphics();
-muteBtn.addEventListener("click", () => {
+if (muteBtn) muteBtn.addEventListener("click", () => {
   muteBtn.blur();
   sound.wake();
   sound.setMuted(!sound.isMuted());
@@ -2528,6 +2642,7 @@ function resize() {
   roadReflector.setSize(w, h);
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
+  markPauseDirty();
 }
 if (window.ResizeObserver) new ResizeObserver(resize).observe(canvas.parentElement);
 window.addEventListener("resize", resize);
@@ -2598,13 +2713,16 @@ const tilt = makeTilt();
 const tiltBtn = byId("tilt-btn");
 async function setTilt(on) {
   const ok = await tilt.set(on);
-  tiltBtn.title = on && !ok ? "Motion access was blocked" : "Tilt steering";
-  if (on && !ok) { tiltBtn.textContent = "OFF"; setTimeout(() => { tiltBtn.textContent = "TILT"; }, 1500); }
-  tiltBtn.classList.toggle("active", ok);
-  tiltBtn.setAttribute("aria-pressed", String(ok));
+  if (tiltBtn) {
+    tiltBtn.title = on && !ok ? "Motion access was blocked" : "Tilt steering";
+    if (on && !ok) { tiltBtn.textContent = "OFF"; setTimeout(() => { tiltBtn.textContent = "TILT"; }, 1500); }
+    tiltBtn.classList.toggle("active", ok);
+    tiltBtn.setAttribute("aria-pressed", String(ok));
+  }
   document.body.classList.toggle("tilting", ok);
+  return ok;
 }
-tiltBtn.addEventListener("click", () => { tiltBtn.blur(); setTilt(!tilt.on); });
+if (tiltBtn) tiltBtn.addEventListener("click", () => { tiltBtn.blur(); setTilt(!tilt.on); });
 
 
 // ---------- Controls Modal, Steering Modes & Touch Layout Editor Wiring ----------

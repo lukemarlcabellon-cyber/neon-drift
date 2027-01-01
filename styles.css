@@ -148,12 +148,12 @@ canvas {
 /* ---------- Side buttons ---------- */
 .side-btns {
   position: absolute;
-  top: 56px;
-  right: 10px;
+  top: calc(10px + env(safe-area-inset-top, 0px));
+  right: calc(10px + env(safe-area-inset-right, 0px));
   z-index: 5;
   display: grid;
-  grid-template-columns: repeat(2, 34px);
-  gap: 5px;
+  grid-template-columns: repeat(2, 36px);
+  gap: 6px;
 }
 .icon-btn {
   width: 34px;
@@ -270,13 +270,14 @@ body.touch .touch-controls:not(.hidden) { display: flex; }
   z-index: 3;
   display: grid;
   place-items: center;
-  padding: 1.2rem;
+  padding: calc(1rem + env(safe-area-inset-top, 0px)) calc(1rem + env(safe-area-inset-right, 0px)) calc(1rem + env(safe-area-inset-bottom, 0px)) calc(1rem + env(safe-area-inset-left, 0px));
   text-align: center;
   background: rgba(5, 5, 12, 0.72);
   backdrop-filter: blur(7px);
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
 }
-.panel { max-width: 22rem; width: 100%; padding: 4px 0; }
+.panel { max-width: 26rem; width: 100%; padding: 4px 0; }
 .eyebrow {
   font-family: var(--font-head);
   font-size: 0.6rem;
@@ -413,7 +414,27 @@ body.pc .side-btns { top: 12px; right: 12px; }
 body:not(.editing-layout) .game-wrap:has(.overlay:not(.hidden)) :is(.side-btns, .touch-controls, #gauges, .hud, .launch-hud) { display: none !important; }
 .overlay { display: flex; flex-direction: column; align-items: center; }
 .panel { margin: auto 0; flex: none; }
-.panel label { display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; font-size: 0.85rem; }
+.panel label { display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; font-size: 0.85rem; min-height: 44px; padding: 0.25rem 0.2rem; }
+.settings-group { display: grid; gap: 0.45rem; margin-top: 0.75rem; text-align: left; }
+.settings-heading {
+  font-family: var(--font-head);
+  font-size: 0.62rem;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--accent);
+  margin-top: 0.35rem;
+}
+.btn.setting-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: 44px;
+  padding: 0.65rem 1rem;
+  border-radius: 12px;
+  text-align: left;
+}
+.setting-val { color: var(--accent); font-family: var(--font-head); font-size: 0.78rem; flex: none; }
 body.touch .launch-hud { top: 100px; left: 10px; right: auto; }
 
 @media (max-width: 400px) {
