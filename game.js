@@ -1945,10 +1945,11 @@ function frame(now) {
   cockpit.show(!!inCar);
   const activeId = car.vehicleId || "civic";
   const isCivic = activeId === "civic";
+  const hideAllExterior = inCar && cockpit.hasGlb();
   for (const part of civicBodyParts) {
-    if (part === player.hood) part.visible = !!inCar;
+    if (part === player.hood) part.visible = !!inCar && !hideAllExterior;
     else if (part === player.roof || part === player.body) part.visible = isCivic && !inCar;
-    else part.visible = isCivic;
+    else part.visible = isCivic && !hideAllExterior;
   }
   for (const [vid, vg] of Object.entries(variantGroups)) vg.visible = vid === activeId && !inCar;
   player.interior.visible = !!inCar;
@@ -2410,7 +2411,7 @@ function syncModel(inCar) {
   for (const w of wheelSet) w.visible = !glb;
   if (!glb) return;
   if (variantGroups[glbId]) variantGroups[glbId].visible = false;
-  for (const part of civicBodyParts) part.visible = !!inCar && part === player.hood;
+  for (const part of civicBodyParts) part.visible = !!inCar && !cockpit.hasGlb() && part === player.hood;
   glb.body.visible = !inCar;
   if (glb.interior) glb.interior.visible = false; // keep GLB interior hidden outside first-person
   for (const w of glb.parts) {
@@ -2449,7 +2450,7 @@ function applyVehicle(id) {
   player.group.scale.set(1, 1, 1); // real distinct 3D bodies, no stretched scaling
   const isCivic = spec.id === "civic";
   const inCar = camMode === "fp" && world && state !== "menu";
-  for (const part of civicBodyParts) part.visible = isCivic && !(inCar && (part === player.body || part === player.roof));
+  for (const part of civicBodyParts) part.visible = isCivic && !(inCar && (cockpit.hasGlb() || part === player.body || part === player.roof));
   for (const [vid, vg] of Object.entries(variantGroups)) vg.visible = vid === spec.id && !inCar;
   const cb = byId("car-btn");
   if (cb) { cb.textContent = spec.short; cb.title = `${spec.name} (${spec.fuel.toUpperCase()}) · Press V to switch`; }

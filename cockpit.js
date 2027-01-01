@@ -488,7 +488,7 @@ export function makeCockpit(player, M, box, eye) {
 
   // Lazy per-car GLB interior loader & cache
   const glbCache = new Map();
-  let activeGlb = null, currentPaint = 0xffffff, showRollCage = false;
+  let activeGlb = null, currentPaint = 0xffffff, showRollCage = false, isReverse = false;
   const _qTmp = new THREE.Quaternion(), _eTmp = new THREE.Euler(0, 0, 0, "YXZ");
   const _axisX = new THREE.Vector3(1, 0, 0), _axisZ = new THREE.Vector3(0, 0, 1);
   const _frustum = new THREE.Frustum(), _projMat = new THREE.Matrix4(), _boxTmp = new THREE.Box3(), _vecTmp = new THREE.Vector3();
@@ -514,7 +514,7 @@ export function makeCockpit(player, M, box, eye) {
   function prepareGlbInterior(id, scene) {
     const spec = getVehicle(id);
     const nodes = {};
-    const cabinMats = [], needleMats = [];
+    const cabinMats = [];
     const capMat = new THREE.MeshLambertMaterial({ color: currentPaint });
     const glassLMat = new THREE.MeshBasicMaterial({ map: left.rt.texture, toneMapped: true });
     const glassRMat = new THREE.MeshBasicMaterial({ map: right.rt.texture, toneMapped: true });
@@ -530,20 +530,28 @@ export function makeCockpit(player, M, box, eye) {
       if (n === "MIRROR_GLASS_L") { o.material = glassLMat; return; }
       if (n === "MIRROR_GLASS_R") { o.material = glassRMat; return; }
       if (n === "MIRROR_GLASS_C") { o.material = glassCMat; return; }
+      // Keep GAUGES and NEEDLE_* materials untouched (unlit / alpha-masked as loaded)
+      if (n === "GAUGES" || n.startsWith("NEEDLE_")) {
+        if (o.material?.map) o.material.map.colorSpace = THREE.SRGBColorSpace;
+        return;
+      }
       const srcMap = o.material?.map || null;
       if (srcMap) srcMap.colorSpace = THREE.SRGBColorSpace;
-      const isNeedle = n.startsWith("NEEDLE_");
+      // FLOOR: no emissive
+      if (n === "FLOOR") {
+        o.material = new THREE.MeshLambertMaterial({ map: srcMap, color: 0xffffff, side: THREE.DoubleSide });
+        return;
+      }
       const mat = new THREE.MeshLambertMaterial({
         map: srcMap,
         color: 0xffffff,
         side: THREE.DoubleSide,
         emissiveMap: srcMap,
         emissive: new THREE.Color(0xffffff),
-        emissiveIntensity: isNeedle ? 0.8 : 0.15,
+        emissiveIntensity: 0.05,
       });
       o.material = mat;
-      if (isNeedle) needleMats.push(mat);
-      else cabinMats.push(mat);
+      cabinMats.push(mat);
     });
 
     for (const k of ["STEER", "NEEDLE_RPM", "NEEDLE_SPEED", "NEEDLE_FUEL", "NEEDLE_TEMP", "PEDAL_GAS", "PEDAL_BRAKE", "PEDAL_CLUTCH", "SHIFTER"]) {
@@ -557,7 +565,7 @@ export function makeCockpit(player, M, box, eye) {
     const mirrorPos = {};
     for (const [key, nodeName] of [["L", "MIRROR_GLASS_L"], ["R", "MIRROR_GLASS_R"], ["C", "MIRROR_GLASS_C"]]) {
       const m = nodes[nodeName];
-      if (!m) continue;
+      if (!m || !m.isMesh) continue;
       _boxTmp.setFromObject(m);
       _boxTmp.getCenter(_vecTmp);
       player.group.worldToLocal(_vecTmp);
@@ -565,7 +573,7 @@ export function makeCockpit(player, M, box, eye) {
     }
     glbHolder.remove(scene);
 
-    return { id, spec: spec.interior, scene, nodes, cabinMats, needleMats, capMat, glassL: nodes.MIRROR_GLASS_L, glassR: nodes.MIRROR_GLASS_R, glassC: nodes.MIRROR_GLASS_C, mirrorPos };
+    return { id, spec: spec.interior, scene, nodes, cabinMats, capMat, glassL: nodes.MIRROR_GLASS_L, glassR: nodes.MIRROR_GLASS_R, glassC: nodes.MIRROR_GLASS_C, mirrorPos };
   }
 
   function loadGlbInterior(id) {
@@ -778,34 +786,30 @@ export function makeCockpit(player, M, box, eye) {
       cabinLight.intensity = on ? 1.95 : 1.45;
     },
     update(car, steerAngle, dt = 1 / 60, isNight = false) {
+      isReverse = car.gear === "R";
       if (car.vehicleId && car.vehicleId !== activeId) applyTheme(car.vehicleId);
       if (activeGlb) {
-        const { nodes, spec, cabinMats } = activeGlb;
-        const em = isNight ? 0.28 : 0.15;
+        const { nodes, cabinMats } = activeGlb;
+        const em = isNight ? 0.2 : 0.05;
         for (const m of cabinMats) if (m.emissiveIntensity !== em) m.emissiveIntensity = em;
-        if (nodes.STEER && nodes.STEER.userData.baseQuat) {
+        if (nodes.STEER?.isMesh && nodes.STEER.userData.baseQuat) {
           _qTmp.setFromAxisAngle(_axisZ, -steerAngle);
           nodes.STEER.quaternion.copy(nodes.STEER.userData.baseQuat).multiply(_qTmp);
         }
-        const vSpec = getVehicle(car.vehicleId);
-        const rpmNorm = Math.max(0, Math.min(1, (car.rpm || 0) / (vSpec.dialMax || 8000)));
-        if (nodes.NEEDLE_RPM?.userData.baseQuat) {
-          _qTmp.setFromAxisAngle(_axisZ, spec.rpmZero + rpmNorm * spec.rpmSweep);
-          nodes.NEEDLE_RPM.quaternion.copy(nodes.NEEDLE_RPM.userData.baseQuat).multiply(_qTmp);
-        }
-        const spdNorm = Math.max(0, Math.min(1, Math.abs(car.speedKmh || 0) / (spec.speedMaxKmh || 200)));
-        if (nodes.NEEDLE_SPEED?.userData.baseQuat) {
-          _qTmp.setFromAxisAngle(_axisZ, spec.speedZero + spdNorm * spec.speedSweep);
-          nodes.NEEDLE_SPEED.quaternion.copy(nodes.NEEDLE_SPEED.userData.baseQuat).multiply(_qTmp);
-        }
-        if (nodes.NEEDLE_FUEL?.userData.baseQuat) {
-          _qTmp.setFromAxisAngle(_axisZ, spec.fuelZero ?? 0.3);
-          nodes.NEEDLE_FUEL.quaternion.copy(nodes.NEEDLE_FUEL.userData.baseQuat).multiply(_qTmp);
-        }
-        if (nodes.NEEDLE_TEMP?.userData.baseQuat) {
-          _qTmp.setFromAxisAngle(_axisZ, spec.tempZero ?? 0);
-          nodes.NEEDLE_TEMP.quaternion.copy(nodes.NEEDLE_TEMP.userData.baseQuat).multiply(_qTmp);
-        }
+        const driveNeedle = (node, val) => {
+          if (!node || !node.isMesh || !node.userData.baseQuat) return;
+          const max = Number(node.userData.max);
+          const sweepDeg = Number(node.userData.sweepDeg);
+          if (!max || !sweepDeg) return;
+          const norm = Math.max(0, Math.min(1, val / max));
+          const angle = norm * sweepDeg * Math.PI / 180;
+          _qTmp.setFromAxisAngle(_axisZ, -angle);
+          node.quaternion.copy(node.userData.baseQuat).multiply(_qTmp);
+        };
+        driveNeedle(nodes.NEEDLE_SPEED, Math.abs(car.speedKmh || 0));
+        driveNeedle(nodes.NEEDLE_RPM, car.rpm || 0);
+        driveNeedle(nodes.NEEDLE_FUEL, 0.75);
+        driveNeedle(nodes.NEEDLE_TEMP, 0.5);
         if (nodes.PEDAL_GAS?.userData.baseQuat) {
           _qTmp.setFromAxisAngle(_axisX, -(car.gas || 0) * 0.25);
           nodes.PEDAL_GAS.quaternion.copy(nodes.PEDAL_GAS.userData.baseQuat).multiply(_qTmp);
@@ -842,22 +846,20 @@ export function makeCockpit(player, M, box, eye) {
     render(renderer, scene, mainCam) {
       if (!root.visible) return;
       turn++;
-      const inRev = shown.includes(":R:") || (activeGlb && false);
+      const inRev = isReverse || shown.includes(":R:");
       const forceRev = inRev && !park._wasRev;
       park._wasRev = inRev;
       const step = highQuality ? (inRev ? 2 : 3) : (inRev ? 4 : 8);
       if (!forceRev && turn % step !== 0) return;
       const pool = inRev ? revMirrors : mirrors;
       const list = forceRev ? [park] : [pool[Math.floor(turn / step) % pool.length]];
-      if (mainCam && !forceRev) {
+      if (mainCam && !forceRev && !activeGlb) {
         _projMat.multiplyMatrices(mainCam.projectionMatrix, mainCam.matrixWorldInverse);
         _frustum.setFromProjectionMatrix(_projMat);
         const v = list[0];
-        const mObj = activeGlb
-          ? (v === left ? activeGlb.glassL : v === right ? activeGlb.glassR : activeGlb.glassC)
-          : v.mesh;
-        if (mObj) {
-          _boxTmp.setFromObject(mObj);
+        if (v.mesh) {
+          v.mesh.updateWorldMatrix(true, false);
+          _boxTmp.setFromObject(v.mesh);
           if (!_boxTmp.isEmpty() && !_frustum.intersectsBox(_boxTmp)) return;
         }
       }
