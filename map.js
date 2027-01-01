@@ -208,6 +208,18 @@ function makeAsphaltTextures() {
     }
   }
   dx.putImageData(dImg, 0, 0); bx.putImageData(bImg, 0, 0); rx.putImageData(rImg, 0, 0);
+  for (let i = 0; i < 2600; i++) { // stone chips
+    const px = rng() * (S - 4), py = rng() * (S - 4), r = 0.6 + rng() * 1.4, v = 38 + Math.floor(rng() * 42);
+    dx.fillStyle = `rgb(${v},${v},${v + 6})`; dx.beginPath(); dx.arc(px + 2, py + 2, r, 0, Math.PI * 2); dx.fill();
+    bx.fillStyle = "rgb(178,178,178)"; bx.fillRect(px + 1, py + 1, r * 1.6, r * 1.6);
+  }
+  dx.strokeStyle = "rgba(5,5,10,0.55)"; dx.lineWidth = 1.2;
+  for (let i = 0; i < 7; i++) { // hairline cracks, kept inside the tile
+    let px = 100 + rng() * 312, py = 100 + rng() * 312;
+    dx.beginPath(); dx.moveTo(px, py);
+    for (let j = 0; j < 6; j++) { px += (rng() - 0.5) * 24; py += rng() * 14; dx.lineTo(px, py); }
+    dx.stroke();
+  }
   const wrap = (c, srgb) => {
     const t = new THREE.CanvasTexture(c);
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
@@ -215,14 +227,14 @@ function makeAsphaltTextures() {
     t.generateMipmaps = true;
     t.minFilter = THREE.LinearMipmapLinearFilter;
     t.magFilter = THREE.LinearFilter;
-    t.anisotropy = 4;
+    t.anisotropy = 8;
     return t;
   };
   return { map: wrap(diffC, true), bumpMap: wrap(bumpC, false), roughnessMap: wrap(roughC, false) };
 }
 
 function makeGroundTexture() {
-  const S = 256, c = document.createElement("canvas");
+  const S = 512, c = document.createElement("canvas");
   c.width = c.height = S;
   const x = c.getContext("2d"), img = x.createImageData(S, S), rng = mulberry32(2048);
   for (let py = 0; py < S; py++) {
@@ -238,9 +250,14 @@ function makeGroundTexture() {
     }
   }
   x.putImageData(img, 0, 0);
+  for (let i = 0; i < 5000; i++) { // grass blades
+    const v = Math.floor(rng() * 40);
+    x.fillStyle = `rgb(${46 + v},${70 + v},${36 + Math.floor(v / 2)})`;
+    x.fillRect(rng() * (S - 2), rng() * (S - 6), 1.5, 3 + rng() * 3);
+  }
   const t = new THREE.CanvasTexture(c);
   t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace;
-  t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.anisotropy = 4;
+  t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.anisotropy = 8;
   return t;
 }
 
@@ -283,12 +300,13 @@ function makeConcreteTexture() {
   const x = c.getContext("2d"), rng = mulberry32(404);
   x.fillStyle = "#3c3e4d"; x.fillRect(0, 0, S, S);
   for (let i = 0; i < 3600; i++) { const v = 46 + Math.floor(rng() * 34); x.fillStyle = `rgb(${v},${v + 2},${v + 8})`; x.fillRect(rng() * S, rng() * S, 2, 2); }
+  for (let i = 0; i < 40; i++) { x.fillStyle = "rgba(20,20,30,0.10)"; x.beginPath(); x.arc(20 + rng() * 216, 20 + rng() * 216, 4 + rng() * 14, 0, Math.PI * 2); x.fill(); }
   x.strokeStyle = "rgba(14,14,22,0.52)"; x.lineWidth = 2;
   for (let y = 0; y < S; y += 64) { x.beginPath(); x.moveTo(0, y); x.lineTo(S, y); x.stroke(); }
   for (let xp = 0; xp < S; xp += 128) { x.beginPath(); x.moveTo(xp, 0); x.lineTo(xp, S); x.stroke(); }
   const t = new THREE.CanvasTexture(c);
   t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace;
-  t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.anisotropy = 4;
+  t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.anisotropy = 8;
   return t;
 }
 
@@ -323,7 +341,7 @@ function makeBuildingTextures(variant) {
       dx.strokeStyle = "rgba(38,42,74,0.85)"; dx.lineWidth = 1; dx.strokeRect(wx + 0.5, wy + 0.5, ww - 1, wh - 1);
     }
   }
-  const wrap = (c) => { const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; };
+  const wrap = (c) => { const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t; };
   return { map: wrap(diff), emissiveMap: wrap(emis) };
 }
 
@@ -406,7 +424,7 @@ export function createMapMaterials() {
 
 // ========== 3. WORLD LAYOUTS & CHALLENGES ==========
 export const CAR_COLORS = ["#ff5f7e", "#ffb84d", "#7dffb2", "#b388ff", "#ff8a4c", "#4fc3ff", "#e6e9f5"];
-export const WIND = { x0: 265, x1: 620, z: 380, amp: 22, wave: 118, hw: 6.5 };
+export const WIND = { x0: 265, x1: 620, z: 380, amp: 22, wave: 118, hw: 8 };
 export const windZ = (x) => WIND.z + WIND.amp * (1 - Math.cos((x - WIND.x0) * 2 * Math.PI / WIND.wave));
 const WIND_AVENUE_GAP = [531, 549]; // keeps x=540 avenue & traffic lane at x=543.5 unobstructed
 
@@ -465,7 +483,7 @@ export function isOnAnyRoad(wd, x, z, pad = 1.4) {
 export function makeRoamWorld() {
   const wd = makeWorld(1400, 900);
   wd.kind = "roam";
-  const HR = 7, HW = 9;
+  const HR = 9, HW = 11;
   wd.roads.push({ x: 0, z: 30 - HW, w: 1360, d: HW * 2, dir: "h" });
   for (const c of [130, 230]) wd.roads.push({ x: 0, z: c - HR, w: 1360, d: HR * 2, dir: "h" });
   // Avenues x=40 and x=140 end cleanly at the residential street (z=260)
@@ -474,7 +492,7 @@ export function makeRoamWorld() {
     [540, 790], [840, 790], [1120, 790], [1340, 790],
   ];
   for (const [c, len] of vSpecs) wd.roads.push({ x: c - HR, z: 20, w: HR * 2, d: len, dir: "v" });
-  wd.roads.push({ x: 0, z: 254, w: 245, d: 12, dir: "h" });
+  wd.roads.push({ x: 0, z: 252, w: 245, d: 16, dir: "h" });
   wd.roads.push({ x: 245, z: WIND.z - WIND.hw, w: 24, d: WIND.hw * 2, dir: "h" }); // connects x=240 avenue to WIND start
   wd.roads.push({ x: 618, z: WIND.z - WIND.hw, w: 225, d: WIND.hw * 2, dir: "h" }); // connects WIND east end to x=840 avenue
   wd.roads.push({ x: 540, z: 480 - HR, w: 800, d: HR * 2, dir: "h" });
@@ -489,16 +507,16 @@ export function makeRoamWorld() {
   }
 
   wd.trafficLanes = [
-    { axis: "x", fixed: 34, min: 20, max: 1330, dir: 1, speed: 19 },
-    { axis: "x", fixed: 26, min: 20, max: 1330, dir: -1, speed: 18 },
-    { axis: "x", fixed: 133.5, min: 20, max: 1330, dir: 1, speed: 14 },
-    { axis: "x", fixed: 126.5, min: 20, max: 1330, dir: -1, speed: 14 },
-    { axis: "x", fixed: 233.5, min: 20, max: 1330, dir: 1, speed: 12 },
-    { axis: "x", fixed: 483.5, min: 550, max: 1330, dir: 1, speed: 15 },
-    { axis: "x", fixed: 784, min: 20, max: 1330, dir: -1, speed: 20 },
-    { axis: "z", fixed: 243.5, min: 30, max: 770, dir: 1, speed: 12 },
-    { axis: "z", fixed: 543.5, min: 30, max: 770, dir: 1, speed: 13 },
-    { axis: "z", fixed: 843.5, min: 30, max: 770, dir: -1, speed: 15 },
+    { axis: "x", fixed: 35, min: 20, max: 1330, dir: 1, speed: 19 },
+    { axis: "x", fixed: 25, min: 20, max: 1330, dir: -1, speed: 18 },
+    { axis: "x", fixed: 134.5, min: 20, max: 1330, dir: 1, speed: 14 },
+    { axis: "x", fixed: 125.5, min: 20, max: 1330, dir: -1, speed: 14 },
+    { axis: "x", fixed: 234.5, min: 20, max: 1330, dir: 1, speed: 12 },
+    { axis: "x", fixed: 484.5, min: 550, max: 1330, dir: 1, speed: 15 },
+    { axis: "x", fixed: 785, min: 20, max: 1330, dir: -1, speed: 20 },
+    { axis: "z", fixed: 244.5, min: 30, max: 770, dir: 1, speed: 12 },
+    { axis: "z", fixed: 544.5, min: 30, max: 770, dir: 1, speed: 13 },
+    { axis: "z", fixed: 844.5, min: 30, max: 770, dir: -1, speed: 15 },
   ];
 
   // Residential houses placed strictly in blocks between x=40 and x=140 avenues
@@ -525,8 +543,8 @@ export function makeRoamWorld() {
     wd.obstacles.push({ x, z, w, d, height: 0.9, kind: "rail", angle: 0 });
   }
 
-  const cols = [[47, 133], [147, 233], [247, 333], [347, 433], [447, 533]];
-  const rows = [[39, 123], [137, 223]];
+  const cols = [[49, 131], [149, 231], [249, 331], [349, 431], [449, 531]];
+  const rows = [[41, 121], [139, 221]];
   wd.blockCols = cols; wd.blockRows = rows;
   const heights = [10, 15, 20, 24, 12, 18, 22, 14, 17, 21];
   let hi = 0;
@@ -557,6 +575,18 @@ export function makeRoamWorld() {
     }
   });
 
+  // Coastal town: beach road, houses, beach, sea and a drivable pier
+  wd.roads.push({ x: 831, z: 806, w: 518, d: 14, dir: "h" });
+  wd.coast = { x0: 831, x1: 1349, sand: 822, sea: 856, pier: { x0: 1000, x1: 1010, z1: 890 } };
+  [870, 900, 930, 960, 1000, 1040, 1080, 1150, 1190, 1230, 1270].forEach((x, i) => {
+    wd.obstacles.push({ x, z: 794, w: 12, d: 9, height: 3.6 + (i % 3) * 0.4, kind: "house", color: tints[i % 3], angle: 0 });
+  });
+  {
+    const { x0, x1, sea, pier: p } = wd.coast;
+    for (const [x, z, w, d] of [[x0, sea, p.x0 - x0, 0.4], [p.x1, sea, x1 - p.x1, 0.4], [p.x0 - 0.4, sea, 0.4, p.z1 - sea], [p.x1, sea, 0.4, p.z1 - sea], [p.x0, p.z1, p.x1 - p.x0, 0.4]]) {
+      barrier(wd, x, z, w, d, 0.8)._visualSkip = true;
+    }
+  }
   addWindGuardrails(wd);
   addBounds(wd);
   wd.start = { x: 62, z: 126.5, h: Math.PI / 2 };
@@ -785,6 +815,7 @@ export function buildMapScene(wd, mats, makeParkedCarMesh) {
 
   applyHills(g);
   if (wd.kind === "roam") addDistrictScenery(g, wd, mats);
+  if (wd.coast) addCoast(g, wd, ox, oz);
   return { group: g, targetFx };
 }
 
@@ -929,6 +960,40 @@ function addWorldDetails(g, wd, ox, oz, mats) {
   }
 }
 
+function addCoast(g, wd, ox, oz) {
+  const { x0, x1, sand, sea, pier: p } = wd.coast;
+  const y = heightAt((x0 + x1) / 2 + ox);
+  const std = (color, extra) => new THREE.MeshStandardMaterial({ color, roughness: 0.9, ...extra });
+  const add = (geo, mat, x, h, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x + ox, y + h, z + oz); g.add(m); return m; };
+  const flat = (a, b, z0, z1, h, mat) => {
+    const m = add(new THREE.PlaneGeometry(b - a, z1 - z0), mat, (a + b) / 2, h, (z0 + z1) / 2);
+    m.rotation.x = -Math.PI / 2; m.userData.isGround = true; m.receiveShadow = true;
+  };
+  const c = document.createElement("canvas"); c.width = c.height = 256;
+  const k = c.getContext("2d"), rng = mulberry32(55);
+  k.fillStyle = "#b59a72"; k.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 5000; i++) { k.fillStyle = rng() > 0.5 ? "#c9b08a" : "#9d8461"; k.fillRect(rng() * 256, rng() * 256, 2, 2); }
+  const map = new THREE.CanvasTexture(c); map.colorSpace = THREE.SRGBColorSpace;
+  map.wrapS = map.wrapT = THREE.RepeatWrapping; map.repeat.set((x1 - x0) / 10, (sea - sand) / 10);
+  flat(x0, x1, sand, sea, 0.015, std(0xffffff, { map }));
+  flat(x0, x1, sea, wd.d, 0.015, std(0x0d4a6b, { roughness: 0.2, metalness: 0.4, emissive: 0x031a2a }));
+  flat(x0, x1, sea, sea + 1.2, 0.025, new THREE.MeshBasicMaterial({ color: 0x8fe9ff, transparent: true, opacity: 0.55 }));
+  const wood = std(0x6e4f38), rail = std(0x8a6a4a);
+  flat(p.x0, p.x1, sea - 2, p.z1, 0.05, wood);
+  for (const o of wd.obstacles) {
+    if (o.kind === "barrier" && o._visualSkip && o.z >= sea) add(new THREE.BoxGeometry(o.w, 0.18, o.d), rail, o.x + o.w / 2, 0.7, o.z + o.d / 2);
+  }
+  const trunkGeo = new THREE.CylinderGeometry(0.16, 0.28, 5, 6), leafGeo = new THREE.ConeGeometry(0.5, 2.6, 4);
+  leafGeo.rotateZ(-Math.PI / 2); leafGeo.translate(1.2, 0, 0); leafGeo.scale(1, 0.25, 1);
+  const trunk = std(0x7a5a40), leaf = std(0x2f8a58, { emissive: 0x062014 });
+  for (let x = x0 + 24; x < x1 - 8; x += 19) {
+    if (x > p.x0 - 5 && x < p.x1 + 5) continue;
+    const z = sand + 5 + rng() * 18;
+    add(trunkGeo, trunk, x, 2.5, z);
+    for (let i = 0; i < 6; i++) { const m = add(leafGeo, leaf, x, 5, z); m.rotation.set(0, i * Math.PI / 3, -0.25, "YXZ"); }
+  }
+}
+
 function addDistrictScenery(g, wd, mats) {
   const ox = -wd.w / 2, oz = -wd.d / 2;
   const std = (color) => new THREE.MeshStandardMaterial({ color, roughness: 0.85, side: THREE.DoubleSide });
@@ -993,9 +1058,9 @@ function addDistrictScenery(g, wd, mats) {
     tryTree(x + 9, windZ(x + 9) + (i % 2 ? -1 : 1) * (WIND.hw + 6.0));
   }
   for (let i = 0, x = 570; x < 1320; x += 38, i++) {
-    tryPole(x, 480 + (i % 2 ? 1 : -1) * 10.2);
+    tryPole(x, 480 + (i % 2 ? 1 : -1) * 12.2);
     tryTree(x + 16, 480 + (i % 2 ? -1 : 1) * 14.5);
-    tryPole(x + 10, 30 + (i % 2 ? 1 : -1) * 12.2);
+    tryPole(x + 10, 30 + (i % 2 ? 1 : -1) * 14.2);
   }
   makeIM(poleGeo, poleMat, polePts); makeIM(lampGeo, lampMat, lampPts);
   makeIM(leafGeo, leafMat, leafPts); makeIM(trunkGeo, poleMat, trunkPts);
@@ -1011,12 +1076,12 @@ function addDistrictScenery(g, wd, mats) {
   };
   sign(258, 392, "MOUNTAIN 14%", "#a86a10");
   sign(482, 370, "SUMMIT VIEW", "#14663f");
-  sign(36, 266, "PARKING", "#1b4fa8");
-  sign(448, 224, "DRIFT PLAZA", "#7a2a8f");
+  sign(36, 270, "PARKING", "#1b4fa8");
+  sign(448, 219, "DRIFT PLAZA", "#7a2a8f");
   sign(560, 466, "RURAL VALLEY", "#14663f");
   sign(560, 44, "HIGHWAY 1.3KM", "#14663f");
-  sign(1322, 130, "EAST LOOP", "#1b4fa8");
-  sign(122, 268, "CAR PARK", "#1b4fa8");
+  sign(1322, 141, "EAST LOOP", "#1b4fa8");
+  sign(122, 269, "CAR PARK", "#1b4fa8");
 
   const concrete = std(0x3a3d52), edge = basic(0xb388ff);
   const slab = (x0, x1, z0, z1, y, mat = concrete, t = 0.2) => add(new THREE.BoxGeometry(x1 - x0, t, z1 - z0), mat, (x0 + x1) / 2 + ox, y - t / 2, (z0 + z1) / 2 + oz);
@@ -1089,6 +1154,11 @@ export function drawMinimap(ctx, wd, car) {
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.fillStyle = "#0a0b16"; ctx.fillRect(0, 0, S, S);
   ctx.setTransform(k, 0, 0, k, S / 2 - car.x * k, S / 2 - car.z * k);
+  if (wd.coast) {
+    const c = wd.coast;
+    ctx.fillStyle = "#8a7656"; ctx.fillRect(c.x0, c.sand, c.x1 - c.x0, c.sea - c.sand);
+    ctx.fillStyle = "#0d4a6b"; ctx.fillRect(c.x0, c.sea, c.x1 - c.x0, wd.d - c.sea);
+  }
   ctx.fillStyle = "#414663";
   for (const r of [...wd.roads, ...wd.lots, { x: G.x0, z: G.z0, w: G.x1 - G.x0, d: G.z1 - G.z0 }]) ctx.fillRect(r.x, r.z, r.w, r.d);
   ctx.strokeStyle = "#414663"; ctx.lineWidth = WIND.hw * 2;

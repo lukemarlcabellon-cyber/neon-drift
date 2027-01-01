@@ -82,10 +82,11 @@ Plain static Three.js (r160) 3D car parking and free-roam driving simulator for 
 
 ## 5. Map & Levels (`map.js`)
 - **Free Roam (`1400 m × 900 m`)**:
-  - North straight highway (`z = 30`, `18m` wide, `1360m` long) & South boulevard (`z = 780`, `18m` wide).
-  - City grid (`x: 40..540, z: 30..230`, `14m` avenues, `x=40` and `x=140` terminate at residential street `z=260`), Central Parking Lot, East Drift Plaza, 3-level Car Park (`G: x 124..180, z 270..306, h 3.2m`).
-  - Winding mountain road (`WIND: x 265..620, z ~380, hw 6.5m`), `9%` & `14%` climbs to summit viewpoint (`x 438..526`), `-10%` descent into rural valley (`z = 480`, rural houses & rest stop lot).
+  - North straight highway (`z = 30`, `22m` wide, `1360m` long) & South boulevard (`z = 780`, `22m` wide).
+  - City grid (`x: 40..540, z: 30..230`, `18m` avenues, `x=40` and `x=140` terminate at residential street `z=260`, `16m` wide), Central Parking Lot, East Drift Plaza, 3-level Car Park (`G: x 124..180, z 270..306, h 3.2m`).
+  - Winding mountain road (`WIND: x 265..620, z ~380, hw 8m`), `9%` & `14%` climbs to summit viewpoint (`x 438..526`), `-10%` descent into rural valley (`z = 480`, rural houses & rest stop lot).
   - `160 m × 160 m` spatial chunks (`makeChunkStreamer`) + `220m` North-up minimap.
+- **Coastal town** (`x 831..1349`): beach road `z 806..820`, 11 houses, sand `z 822..856`, sea from `z 856`, drivable pier `x 1000..1010` to `z 890`.
 - **5 Parking Challenges (`CHALLENGES`)**:
   1. `First Bay` (`70×46m`, forward parking, par `12s`)
   2. `Back It In` (`72×50m`, reverse parking, par `15s`)
