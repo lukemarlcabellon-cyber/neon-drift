@@ -4,9 +4,9 @@
 import * as THREE from "./vendor/three.module.min.js";
 import { mergeGeometries } from "./vendor/addons/BufferGeometryUtils.js";
 import { getVehicle } from "./vehicles.js";
-import { createGfxAssets, buildRoundedCarMesh, buildVehicleVariant, updatePlayerCarLights } from "./gfx.js";
+import { createGfxAssets, createSkyDome, buildRoundedCarMesh, buildVehicleVariant, updatePlayerCarLights } from "./gfx.js";
 
-export { createGfxAssets, buildRoundedCarMesh, buildVehicleVariant, updatePlayerCarLights };
+export { createGfxAssets, createSkyDome, buildRoundedCarMesh, buildVehicleVariant, updatePlayerCarLights };
 
 const cache = new Map();
 

@@ -6,7 +6,7 @@ import {
   stepCar, resolveCollisions, penetration, carInsideBay,
 } from "./physics/car.js";
 import { makeCockpit } from "./cockpit.js";
-import { createGfxAssets, buildRoundedCarMesh, buildVehicleVariant, updatePlayerCarLights, loadCar, makePicker } from "./car-visuals.js";
+import { createGfxAssets, createSkyDome, buildRoundedCarMesh, buildVehicleVariant, updatePlayerCarLights, loadCar, makePicker } from "./car-visuals.js";
 import { createRoadReflector, createDrivingEffects } from "./effects.js";
 import { createSound } from "./sound.js";
 import { makeLights } from "./lights.js";
@@ -411,6 +411,8 @@ sun.position.set(40, 70, 25);
 scene.add(sun);
 
 const gfx = createGfxAssets();
+const skyDome = createSkyDome();
+scene.add(skyDome.mesh);
 const mapMats = createMapMaterials();
 const roadReflector = createRoadReflector();
 scene.add(roadReflector.mesh);
@@ -959,17 +961,17 @@ try {
 } catch (e) { /* ignore */ }
 
 const TOD_PRESETS = [
-  { id: "night", label: "NGT", name: "Night", t: 0.00, bg: 0x05050d, fog: 0x060611, hemiSky: 0x9cb4ff, hemiGnd: 0x1e1336, hemiI: 1.05, sunCol: 0xe4ecff, sunI: 1.75, sunOff: [32, 58, 22], exp: 1.08, glow: 1.0, isSun: false },
-  { id: "dawn",  label: "DWN", name: "Dawn",  t: 0.25, bg: 0x3b2a4a, fog: 0x6b4760, hemiSky: 0xffb38a, hemiGnd: 0x34233d, hemiI: 1.32, sunCol: 0xffc088, sunI: 1.85, sunOff: [-56, 22, 18], exp: 1.08, glow: 0.45, isSun: true },
-  { id: "day",   label: "DAY", name: "Day",   t: 0.50, bg: 0x82b0e0, fog: 0xa2c3e6, hemiSky: 0xf0f7ff, hemiGnd: 0x626b80, hemiI: 1.65, sunCol: 0xfff6e5, sunI: 2.35, sunOff: [28, 72, 24], exp: 0.96, glow: 0.0, isSun: true },
-  { id: "dusk",  label: "DSK", name: "Dusk",  t: 0.75, bg: 0x261538, fog: 0x3b1f47, hemiSky: 0xffa07a, hemiGnd: 0x2d1c3d, hemiI: 1.35, sunCol: 0xffb36b, sunI: 2.20, sunOff: [58, 24, 18], exp: 1.12, glow: 0.65, isSun: true },
+  { id: "night", label: "NGT", name: "Night", t: 0.00, zenith: 0x03040b, mid: 0x080c1f, horizon: 0x0c1026, bg: 0x0c1026, fog: 0x0c1026, hemiSky: 0x9cb4ff, hemiGnd: 0x1e1336, hemiI: 1.05, sunCol: 0xe4ecff, sunI: 1.75, sunOff: [32, 58, 22], sunSize: 0.0012, stars: 1.0, exp: 1.08, glow: 1.0, isSun: false },
+  { id: "dawn",  label: "DWN", name: "Dawn",  t: 0.25, zenith: 0x1b2754, mid: 0x704568, horizon: 0xd97d6c, bg: 0xd97d6c, fog: 0xd97d6c, hemiSky: 0xffb38a, hemiGnd: 0x34233d, hemiI: 1.32, sunCol: 0xffc088, sunI: 1.85, sunOff: [-56, 22, 18], sunSize: 0.0018, stars: 0.2, exp: 1.08, glow: 0.45, isSun: true },
+  { id: "day",   label: "DAY", name: "Day",   t: 0.50, zenith: 0x2f6ec4, mid: 0x67a3e0, horizon: 0xa2c3e6, bg: 0xa2c3e6, fog: 0xa2c3e6, hemiSky: 0xf0f7ff, hemiGnd: 0x626b80, hemiI: 1.65, sunCol: 0xfff6e5, sunI: 2.35, sunOff: [28, 72, 24], sunSize: 0.0015, stars: 0.0, exp: 0.96, glow: 0.0, isSun: true },
+  { id: "dusk",  label: "DSK", name: "Dusk",  t: 0.75, zenith: 0x161233, mid: 0x5c2b56, horizon: 0xb85b5c, bg: 0xb85b5c, fog: 0xb85b5c, hemiSky: 0xffa07a, hemiGnd: 0x2d1c3d, hemiI: 1.35, sunCol: 0xffb36b, sunI: 2.20, sunOff: [58, 24, 18], sunSize: 0.0020, stars: 0.35, exp: 1.12, glow: 0.65, isSun: true },
 ];
 let timeOfDay = 0.0;
 let todAuto = false;
 let todCycleMin = 10;
 let todGlow = 1.0;
 const _todCurSunOff = [32, 58, 22];
-const _todC0 = new THREE.Color(), _todC1 = new THREE.Color();
+const _todC0 = new THREE.Color(), _todC1 = new THREE.Color(), _todSunDir = new THREE.Vector3();
 try {
   const savedTod = localStorage.getItem("neondrift_tod");
   if (savedTod !== null) {
@@ -1018,8 +1020,11 @@ function applyTimeOfDay() {
     _todC0.setHex(h0); _todC1.setHex(h1);
     dst.copy(_todC0).lerp(_todC1, k);
   };
-  lerpHex(scene.background, p0.bg, p1.bg, u);
-  lerpHex(scene.fog.color, p0.fog, p1.fog, u);
+  lerpHex(scene.fog.color, p0.horizon, p1.horizon, u);
+  scene.background.copy(scene.fog.color);
+  lerpHex(skyDome.uniforms.uZenith.value, p0.zenith, p1.zenith, u);
+  lerpHex(skyDome.uniforms.uMid.value, p0.mid, p1.mid, u);
+  skyDome.uniforms.uHorizon.value.copy(scene.fog.color);
   lerpHex(hemiLight.color, p0.hemiSky, p1.hemiSky, u);
   lerpHex(hemiLight.groundColor, p0.hemiGnd, p1.hemiGnd, u);
   hemiLight.intensity = p0.hemiI + (p1.hemiI - p0.hemiI) * u;
@@ -1039,6 +1044,12 @@ function applyTimeOfDay() {
   for (let k = 0; k < 3; k++) {
     _todCurSunOff[k] = p0.sunOff[k] + (p1.sunOff[k] - p0.sunOff[k]) * sunU;
   }
+  _todSunDir.set(_todCurSunOff[0], _todCurSunOff[1], _todCurSunOff[2]).normalize();
+  skyDome.uniforms.uSunDir.value.copy(_todSunDir);
+  skyDome.uniforms.uSunCol.value.copy(sun.color);
+  skyDome.uniforms.uSunSize.value = p0.sunSize + (p1.sunSize - p0.sunSize) * sunU;
+  skyDome.uniforms.uHalo.value = (highGfx ? 1.0 : 0.25) * sunFade;
+  skyDome.uniforms.uStarAmt.value = (p0.stars + (p1.stars - p0.stars) * u) * (highGfx ? 1.0 : 0.6);
 
   // Staggered building windows & night halos (off in daytime)
   const rampGroup = (arr) => {

@@ -2036,3 +2036,81 @@ export function createDrivingEffects(scene, gfx) {
     },
   };
 }
+
+export function createSkyDome() {
+  const mat = new THREE.ShaderMaterial({
+    side: THREE.BackSide,
+    depthWrite: false,
+    depthTest: true,
+    depthFunc: THREE.LessEqualDepth,
+    fog: false,
+    toneMapped: false,
+    uniforms: {
+      uZenith: { value: new THREE.Color(0x03040b) },
+      uMid: { value: new THREE.Color(0x080c1f) },
+      uHorizon: { value: new THREE.Color(0x0c1026) },
+      uSunDir: { value: new THREE.Vector3(0.45, 0.82, 0.31) },
+      uSunCol: { value: new THREE.Color(0xe4ecff) },
+      uSunSize: { value: 0.0012 },
+      uHalo: { value: 1.0 },
+      uStarAmt: { value: 1.0 },
+    },
+    vertexShader: `
+      varying vec3 vDir;
+      void main() {
+        vDir = position;
+        vec4 pos = projectionMatrix * mat4(mat3(viewMatrix)) * vec4(position, 1.0);
+        gl_Position = pos.xyww;
+      }
+    `,
+    fragmentShader: `
+      uniform vec3 uZenith;
+      uniform vec3 uMid;
+      uniform vec3 uHorizon;
+      uniform vec3 uSunDir;
+      uniform vec3 uSunCol;
+      uniform float uSunSize;
+      uniform float uHalo;
+      uniform float uStarAmt;
+      varying vec3 vDir;
+
+      float hash31(vec3 p) {
+        p = fract(p * vec3(443.897, 441.423, 437.195));
+        p += dot(p, p.yzx + 19.19);
+        return fract((p.x + p.y) * p.z);
+      }
+
+      void main() {
+        vec3 dir = normalize(vDir);
+        float h = clamp(dir.y, 0.0, 1.0);
+        vec3 col = mix(uHorizon, uMid, smoothstep(0.0, 0.28, h));
+        col = mix(col, uZenith, smoothstep(0.28, 1.0, h));
+
+        float cosA = max(dot(dir, normalize(uSunDir)), 0.0);
+        float disc = smoothstep(1.0 - uSunSize, 1.0 - uSunSize * 0.4, cosA);
+        float halo = (pow(cosA, 10.0) * 0.32 + pow(cosA, 64.0) * 0.55) * uHalo;
+        float horizonVis = smoothstep(-0.04, 0.08, dir.y);
+        col += uSunCol * (disc * 1.45 + halo) * horizonVis;
+
+        if (uStarAmt > 0.01 && h > 0.05) {
+          vec3 grid = dir * 165.0;
+          vec3 cell = floor(grid);
+          vec3 f = fract(grid) - 0.5;
+          float rnd = hash31(cell);
+          if (rnd > 0.982) {
+            float d = length(f);
+            float star = smoothstep(0.32, 0.04, d) * ((rnd - 0.982) / 0.018);
+            col += vec3(0.82, 0.88, 1.0) * star * uStarAmt * smoothstep(0.05, 0.35, h) * 0.9;
+          }
+        }
+
+        gl_FragColor = vec4(col, 1.0);
+        #include <colorspace_fragment>
+      }
+    `,
+  });
+  const mesh = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 14), mat);
+  mesh.frustumCulled = false;
+  mesh.renderOrder = -10;
+  return { mesh, uniforms: mat.uniforms };
+}
