@@ -1975,6 +1975,11 @@ function updateCamera(dt) {
   clampChase(_target, _desired);
   _desired.y = Math.max(_desired.y, (mapApi ? mapApi.surfaceAt(_desired.x + world.w / 2, _desired.z + world.d / 2, 0).y : 0) + 0.5);
   if (world.kind === "roam" && inGarage(renderPose.x, renderPose.z) && gy < 2 * G.h - 0.5) _desired.y = Math.min(_desired.y, gy + 2.7);
+  const tx = renderPose.x, tz = renderPose.z;
+  if (world.kind === "roam" && tx > 1140 && tx < 1300 && Math.abs(tz - 480) < 10) {
+    _desired.y = Math.min(_desired.y, gy + 4.8);
+    _desired.z = Math.max(471 - world.d / 2, Math.min(489 - world.d / 2, _desired.z));
+  }
   // Lock chase distance to _desired (no speed-dependent lerp lag / mobile jitter)
   if (snapCam || chasePointers.size === 0) {
     camera.position.copy(_desired);

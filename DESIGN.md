@@ -90,6 +90,7 @@ Plain static Three.js (r160) 3D car parking and free-roam driving simulator for 
 - **Port drift yard** (`x 40..229, z 630..769`): 9 containers, water south of the boulevard.
 - **Night market** (`x 850..980, z 620..700`): 18 stalls, 8 parking bays.
 - **Scenery**: grass ground, dirt shoulders, grass tufts and rocks (no collision), plaster/glass/brick building facades, neon shop signs.
+- **Tunnel** (`x 1140..1300`, rural road `z 480`) and **sea bridge** (`x 1060..1314, z 872..884`). Trees are decoration only.
 - **5 Parking Challenges (`CHALLENGES`)**:
   1. `First Bay` (`70×46m`, forward parking, par `12s`)
   2. `Back It In` (`72×50m`, reverse parking, par `15s`)
