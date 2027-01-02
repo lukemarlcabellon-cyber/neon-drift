@@ -1210,6 +1210,12 @@ function applyTimeOfDay() {
     wu.uFogDensity.value = scene.fog.density;
     wu.uSpecAmt.value = tier.id === "low" ? 0.18 : tier.id === "medium" ? 0.70 : 1.0;
   }
+  if (roadReflector?.mesh?.material?.uniforms) {
+    const ru = roadReflector.mesh.material.uniforms;
+    ru.uSunDir.value.copy(_todSunDir);
+    ru.uSunCol.value.copy(sun.color);
+    ru.uOpacity.value = 0.16 + 0.10 * todGlow;
+  }
 
   // Staggered building windows & night halos (off in daytime)
   const rampGroup = (arr) => {
