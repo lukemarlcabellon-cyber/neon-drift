@@ -471,7 +471,7 @@ export function createMapMaterials() {
     lampPole: new THREE.MeshStandardMaterial({ color: 0x2b3144, roughness: 0.48, metalness: 0.68 }),
     lampHead: new THREE.MeshBasicMaterial({ color: new THREE.Color(1.4, 2.2, 2.5), toneMapped: true }),
     lampPool: new THREE.MeshBasicMaterial({ map: lampPoolTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }),
-    lampHalo: new THREE.SpriteMaterial({ map: lampHaloTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.7 }),
+    lampHalo: new THREE.SpriteMaterial({ map: lampHaloTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.55, fog: true }),
     trunk: new THREE.MeshStandardMaterial({ map: barkTex, bumpMap: barkTex, bumpScale: 0.025, color: 0x7b6356, roughness: 0.94, metalness: 0.0 }),
     foliage1: new THREE.MeshStandardMaterial({ map: foliageTex, color: 0x528068, emissive: 0x030c08, roughness: 0.84, metalness: 0.0 }),
     foliage2: new THREE.MeshStandardMaterial({ map: foliageTex, color: 0x679976, emissive: 0x04100a, roughness: 0.82, metalness: 0.0 }),
@@ -1052,7 +1052,7 @@ export function buildMapScene(wd, mats, makeParkedCarMesh) {
     bayLines(g, b, ox, oz, mats.bay, 0.045);
   }
 
-  addWorldDetails(g, wd, ox, oz, mats);
+  const lamps = addWorldDetails(g, wd, ox, oz, mats);
 
   if (wd.target) {
     const t = wd.target, tx = t.x + ox, tz = t.z + oz;
@@ -1112,7 +1112,7 @@ export function buildMapScene(wd, mats, makeParkedCarMesh) {
   if (wd.kind === "roam") addDistrictScenery(g, wd, mats);
   if (wd.coast) { addCoast(g, wd, ox, oz, mats); addYards(g, wd, ox, oz, mats); }
   if (wd.kind === "roam") { addOffroadScene(g, wd, ox, oz); addTougeScene(g, wd, ox, oz, mats); addVerges(g, wd, ox, oz); addNeon(g, wd, ox, oz); applyRelief(g, wd); }
-  return { group: g, targetFx };
+  return { group: g, targetFx, lamps };
 }
 
 function addWorldDetails(g, wd, ox, oz, mats) {
@@ -1247,7 +1247,6 @@ function addWorldDetails(g, wd, ox, oz, mats) {
     const leds = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.22, 0.48), mats.lampHead, n);
     const pools = new THREE.InstancedMesh(UNIT_PLANE, mats.lampPool, n);
     poles.userData.castShadow = true; arms.userData.castShadow = true; pools.userData.isGround = true;
-    const haloGroup = new THREE.Group(); haloGroup.userData.halo = true; g.add(haloGroup);
     lampList.forEach((l, i) => {
       const fx = Math.sin(l.rotY), fz = Math.cos(l.rotY);
       dummy.position.set(l.x, 2.9, l.z); dummy.rotation.set(0, l.rotY, 0); dummy.scale.set(1, 1, 1); dummy.updateMatrix(); poles.setMatrixAt(i, dummy.matrix);
@@ -1256,7 +1255,7 @@ function addWorldDetails(g, wd, ox, oz, mats) {
       dummy.position.set(lx, 5.98, lz); dummy.rotation.set(0, l.rotY, 0); dummy.updateMatrix(); fixtures.setMatrixAt(i, dummy.matrix);
       dummy.position.set(lx, 5.93, lz); dummy.rotation.set(Math.PI / 2, l.rotY, 0); dummy.updateMatrix(); leds.setMatrixAt(i, dummy.matrix);
       dummy.position.set(lx + fx * 0.8, 0.044, lz + fz * 0.8); dummy.rotation.set(-Math.PI / 2, 0, 0); dummy.scale.set(13.5, 13.5, 1); dummy.updateMatrix(); pools.setMatrixAt(i, dummy.matrix);
-      const sp = new THREE.Sprite(mats.lampHalo); sp.position.set(lx, 5.82, lz); sp.scale.set(2.8, 2.8, 1); haloGroup.add(sp);
+      const sp = new THREE.Sprite(mats.lampHalo); sp.position.set(lx, 5.90, lz); sp.scale.set(1.15, 1.15, 1); sp.userData.halo = true; g.add(sp);
     });
     for (const im of [poles, arms, fixtures, leds, pools]) { im.instanceMatrix.needsUpdate = true; g.add(im); }
   }
@@ -1278,6 +1277,11 @@ function addWorldDetails(g, wd, ox, oz, mats) {
     });
     for (const im of [rings, trunks, mainCrowns, sideCrowns]) { im.instanceMatrix.needsUpdate = true; g.add(im); }
   }
+  return lampList.map((l) => ({
+    x: l.x + Math.sin(l.rotY) * 1.42,
+    y: 5.75 + heightAt(l.x),
+    z: l.z + Math.cos(l.rotY) * 1.42,
+  }));
 }
 
 function addVerges(g, wd, ox, oz) {
