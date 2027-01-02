@@ -1,4 +1,4 @@
-const CACHE_NAME = "neondrift-v2";
+const CACHE_NAME = "neondrift-v3";
 const CORE_ASSETS = [
   "./",
   "./index.html",
@@ -17,6 +17,10 @@ const CORE_ASSETS = [
   "./carmodel.js",
   "./sound.js",
   "./vehicles.js",
+  "./sim.js",
+  "./garage.js",
+  "./hills.js",
+  "./district.js",
   "./physics/car.js",
   "./physics/engine.js",
   "./physics/gearbox.js",
@@ -74,6 +78,6 @@ self.addEventListener("fetch", (event) => {
         }
         return res;
       })
-      .catch(() => caches.match(req).then((cached) => cached || caches.match("./index.html")))
+      .catch(() => caches.match(req).then((cached) => cached || (req.mode === "navigate" ? caches.match("./index.html") : Response.error())))
   );
 });
