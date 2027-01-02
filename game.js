@@ -53,12 +53,12 @@ function carGround(dt = 0) {
   const targetY = (yF + yR) * 0.5;
   const targetPitch = (yF - yR) / (2 * halfWB);
   const targetRoll = (yL - yRi) / (2 * halfT);
-  if (!poseGround.ready || dt <= 0) {
+  if (!poseGround.ready) {
     poseGround.y = targetY;
     poseGround.pitch = targetPitch;
     poseGround.roll = targetRoll;
     poseGround.ready = true;
-  } else {
+  } else if (dt > 0) {
     const k = 1 - Math.exp(-dt * 18);
     poseGround.y += (targetY - poseGround.y) * Math.min(1, k * 1.5);
     poseGround.pitch += (targetPitch - poseGround.pitch) * k;

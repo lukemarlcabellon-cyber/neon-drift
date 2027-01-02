@@ -46,11 +46,11 @@ export function createSound() {
     if (bankCache.has(vehicleId)) return bankCache.get(vehicleId);
     const state = {
       ready: false, failed: false, layers: [], startBuf: null, stopBuf: null,
-      gain: cfg.gain || 1, idleBase: cfg.idleBase || 0.34, pitchMul: cfg.pitchMul || 1, startPitch: cfg.startPitch || 1, promise: null,
+      gain: cfg.gain || 1, idleBase: cfg.idleBase || 0.34, pitchMul: cfg.pitchMul || 1, startPitch: cfg.startPitch || 1, startVol: cfg.startVol || 0.38, startXfade: cfg.startXfade || 0, promise: null,
     };
     bankCache.set(vehicleId, state);
     state.promise = Promise.all([
-      Promise.all((cfg.layers || []).map(async (l) => ({ rpm: l.rpm, hz: l.hz, vol: l.vol, buf: await decodeUrl(l.url) }))),
+      Promise.all((cfg.layers || []).map(async (l) => ({ rpm: l.rpm, hz: l.hz, vol: l.vol, raw: l.raw, buf: await decodeUrl(l.url) }))),
       cfg.start ? decodeUrl(cfg.start).catch(() => null) : Promise.resolve(null),
       cfg.stop ? decodeUrl(cfg.stop).catch(() => null) : Promise.resolve(null),
     ]).then(([layers, startBuf, stopBuf]) => {
@@ -75,7 +75,7 @@ export function createSound() {
       const src = ac.createBufferSource();
       src.buffer = l.buf; src.loop = true;
       const gain = ac.createGain(); gain.gain.value = 0;
-      src.connect(gain); gain.connect(sampleFilter); src.start();
+      src.connect(gain); gain.connect(l.raw ? sampleBus : sampleFilter); src.start();
       activeNodes.push({ rpm: l.rpm, hz: l.hz, vol: l.vol || 1, src, gain });
     }
   }
@@ -216,7 +216,7 @@ export function createSound() {
         node.gain.gain.setTargetAtTime(w * node.vol, t, 0.03);
       }
       let lvl = active ? (bank.idleBase + ratio * 0.28 + thr * 0.34) * bank.gain : 0;
-      if (t < starterUntil) lvl *= Math.max(0, Math.min(1, 1 - (starterUntil - t) / 0.6));
+      if (t < starterUntil && !(bank.startXfade && thr > 0.05)) lvl *= Math.max(0, Math.min(1, 1 - (starterUntil - t) / (bank.startXfade || 0.6)));
       let tc = 0.04;
       if (active && rpm > spec.redline - 120) { lvl *= 0.55 + 0.45 * (Math.sin(t * Math.PI * 2 * 11) > 0 ? 1 : 0); tc = 0.012; }
       const maxFreq = inCar ? 2600 : 7500;
@@ -327,9 +327,15 @@ export function createSound() {
   function playStartBuf(bank) {
     const src = ac.createBufferSource(); src.buffer = bank.startBuf;
     if (bank.startPitch && bank.startPitch !== 1) src.playbackRate.value = bank.startPitch;
-    const g = ac.createGain(); g.gain.value = 0.38;
+    const g = ac.createGain(); g.gain.value = bank.startVol;
     src.connect(g); g.connect(master); src.start();
-    starterUntil = ac.currentTime + Math.min(1.6, bank.startBuf.duration * 0.45);
+    const dur = bank.startBuf.duration / (bank.startPitch || 1);
+    if (bank.startXfade) { // hand over to the idle loop instead of playing on top of it
+      const end = ac.currentTime + dur;
+      g.gain.setValueAtTime(bank.startVol, end - bank.startXfade);
+      g.gain.linearRampToValueAtTime(0, end);
+      starterUntil = end;
+    } else starterUntil = ac.currentTime + Math.min(1.6, dur * 0.45);
   }
 
   function synthStarter() {
