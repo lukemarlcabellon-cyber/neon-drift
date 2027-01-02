@@ -156,7 +156,9 @@ export function stepEngine(car, input, spec, gearState, dt) {
     const short = Math.max(0, 1 - wheel / idle); // how far the road speed is below idle
     const support = car.quickOff && i >= 2 ? 0 : [1, 0.8, 0.5, 0.15, 0.1, 0.08][i];
     const drive = short > 0 ? idle + short * ((free - idle) * support - idle * [0.2, 0.55, 0.8, 1, 1.1, 1.2][i]) : wheel;
-    let target = clamp(free * (1 - engage) + drive * engage, 0, limit);
+    // Braked to a near stop with the clutch engaged: the wheels hold the engine and it stalls, even in 1st
+    const held = (input.down || input.hand) && short > 0.4;
+    let target = clamp(free * (1 - engage) + (held ? wheel : drive) * engage, 0, limit);
     if (throttle > 0 && target >= limit - 40) target = Math.sin(car.t * 55) > 0 ? limit : limit - 300; // limiter bounce
     car.labour = engage * short * (1 - support);
     car.revRate = 0;
