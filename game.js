@@ -21,7 +21,7 @@ import { mergeStatic, makeAutoScale, makeTilt } from "./mobile.js";
 import {
   G, inGarage, enableHills, setCarLevel, fxHeight,
   createMapMaterials, makeRoamWorld, CHALLENGES,
-  buildMapScene, makeChunkStreamer, drawMinimap, createMapApi, feelAt,
+  buildMapScene, makeChunkStreamer, drawMinimap, createMapApi, feelAt, roughAt,
 } from "./map.js";
 import { VEHICLE_ORDER, getVehicle } from "./vehicles.js";
 
@@ -46,10 +46,12 @@ function carGround(dt = 0) {
   const fx = Math.sin(rh), fz = Math.cos(rh);
   const halfWB = (getVehicle(car.vehicleId).wheelbase || 2.7) * 0.5;
   const halfT = 0.8;
-  const yF = mapApi.surfaceAt(rx + fx * halfWB, rz + fz * halfWB, cy).y;
-  const yR = mapApi.surfaceAt(rx - fx * halfWB, rz - fz * halfWB, cy).y;
-  const yL = mapApi.surfaceAt(rx + fz * halfT, rz - fx * halfT, cy).y;
-  const yRi = mapApi.surfaceAt(rx - fz * halfT, rz + fx * halfT, cy).y;
+  // Pose on the smooth ground only; bumps belong to the suspension, which steadies them at speed
+  const ground = (x, z) => mapApi.surfaceAt(x, z, cy).y - (world?.kind === "roam" ? roughAt(x, z) : 0);
+  const yF = ground(rx + fx * halfWB, rz + fz * halfWB);
+  const yR = ground(rx - fx * halfWB, rz - fz * halfWB);
+  const yL = ground(rx + fz * halfT, rz - fx * halfT);
+  const yRi = ground(rx - fz * halfT, rz + fx * halfT);
   const targetY = (yF + yR) * 0.5;
   const targetPitch = (yF - yR) / (2 * halfWB);
   const targetRoll = (yL - yRi) / (2 * halfT);
@@ -909,8 +911,7 @@ function updateSuspension() {
   if (world.kind === "roam" && !isAir) {
     const spec = getVehicle(car.vehicleId);
     const fx = Math.sin(car.h), fz = Math.cos(car.h);
-    const mid = feelAt(world, car.x, car.z);
-    const at = (f, l) => feelAt(world, car.x + fx * f + fz * l, car.z + fz * f - fx * l) - mid;
+    const at = (f, l) => feelAt(world, car.x + fx * f + fz * l, car.z + fz * f - fx * l); // height above smooth ground
     const fl = at(1.35, 0.8), fr = at(1.35, -0.8), rl = at(-1.35, 0.8), rr = at(-1.35, -0.8);
     const avgRough = (fl + fr + rl + rr) * 0.25;
     const kmh = Math.abs(car.v) * 3.6;
@@ -919,7 +920,7 @@ function updateSuspension() {
     const massScale = Math.sqrt(1100 / Math.max(800, spec.weightKg));
     const soft = Math.min(1.25, (100 / vs.k) * massScale) * speedFade;
     // Body rides on the terrain (so it never sinks into mud) while pitch/roll/bounce fade with speed
-    targetBL = avgRough * (0.85 + 0.15 * speedFade);
+    targetBL = avgRough;
     targetBP = ((rl + rr - fl - fr) / 2 / 2.7) * soft;
     targetBR = ((fl + rl - fr - rr) / 2 / 1.6) * soft;
     // Each wheel tracks its own bump height at all speeds with suspension travel limits
@@ -939,7 +940,9 @@ function updateSuspension() {
   const bumpEase = 1 - Math.exp(-dt * 10);
   sus.bumpPitch += (targetBP - sus.bumpPitch) * bumpEase;
   sus.bumpRoll += (targetBR - sus.bumpRoll) * bumpEase;
-  sus.bumpLift += (targetBL - sus.bumpLift) * (1 - Math.exp(-dt * 8));
+  // Slow: the body follows every bump. Fast: its weight averages them out and it stays level
+  const kmhNow = Math.abs(car.v) * 3.6, follow = Math.max(0, Math.min(1, (60 - kmhNow) / 40));
+  sus.bumpLift += (targetBL - sus.bumpLift) * (1 - Math.exp(-dt * (0.8 + 7.2 * follow)));
   sprung.rotation.set(lim(sus.pitch.x) + sus.bumpPitch, 0, lim(sus.roll.x) + sus.bumpRoll);
   sprung.position.y = vs.rideH + Math.max(-0.14, Math.min(0.45, sus.heave.x + sus.bumpLift));
   // Wheels hang down in the air and bounce with spring-damper rebound over rough ground.
