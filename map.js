@@ -478,16 +478,16 @@ export function createMapMaterials() {
     barrier: new THREE.MeshStandardMaterial({ map: makeStripeTexture(), roughness: 0.74, metalness: 0.05 }),
     darkTrim: new THREE.MeshStandardMaterial({ color: 0x2e324a, roughness: 0.50, metalness: 0.45 }),
     water: makeWaterShaderMaterial(),
-    edgeCyan: new THREE.MeshBasicMaterial({ color: 0xd8d8d0 }),
-    edgePurple: new THREE.MeshBasicMaterial({ color: 0xd8d8d0 }),
-    dash: new THREE.MeshBasicMaterial({ color: 0xb7bce6 }),
-    bay: new THREE.MeshBasicMaterial({ color: 0xe6e9ff }),
+    edgeCyan: new THREE.MeshLambertMaterial({ color: 0xc8ccd8, emissive: 0x0a0c12 }),
+    edgePurple: new THREE.MeshLambertMaterial({ color: 0xc8ccd8, emissive: 0x0a0c12 }),
+    dash: new THREE.MeshLambertMaterial({ color: 0xb7bce6, emissive: 0x080a10 }),
+    bay: new THREE.MeshLambertMaterial({ color: 0xd4d8ea, emissive: 0x0a0c12 }),
     targetFill: new THREE.MeshBasicMaterial({ color: 0x5ef2ff, transparent: true, opacity: 0.14 }),
     targetLine: new THREE.MeshBasicMaterial({ color: new THREE.Color(0.4, 2.0, 2.4), toneMapped: false }),
     pmark: new THREE.MeshBasicMaterial({ map: makePMarkerTexture(), transparent: true, opacity: 0.95 }),
     lineCyan: new THREE.LineBasicMaterial({ color: 0x5ef2ff, transparent: true, opacity: 0.48 }),
-    trimCyan: new THREE.MeshBasicMaterial({ color: 0x9a9a92 }),
-    trimPurple: new THREE.MeshBasicMaterial({ color: 0x9a9a92 }),
+    trimCyan: new THREE.MeshLambertMaterial({ color: 0x8e929e, emissive: 0x06080c }),
+    trimPurple: new THREE.MeshLambertMaterial({ color: 0x8e929e, emissive: 0x06080c }),
     haloMats: [
       new THREE.MeshBasicMaterial({ color: 0x5ef2ff, transparent: true, opacity: 0.08, blending: THREE.AdditiveBlending, depthWrite: false }),
       new THREE.MeshBasicMaterial({ color: 0xb388ff, transparent: true, opacity: 0.08, blending: THREE.AdditiveBlending, depthWrite: false }),
@@ -1429,7 +1429,7 @@ function addCoast(g, wd, ox, oz, mats) {
   const deck = std(0x55565c), steel = std(0xb9452f);
   flat(1060, 1314, 872, 884, 0.08, deck);
   for (const bx of [1060, 1300]) flat(bx, bx + 14, sand, 872, 0.075, deck);
-  flat(1060, 1314, 877.9, 878.1, 0.09, new THREE.MeshBasicMaterial({ color: 0xe8e8e0 }));
+  flat(1060, 1314, 877.9, 878.1, 0.09, new THREE.MeshLambertMaterial({ color: 0xd0d4e2, emissive: 0x0a0c12 }));
   for (let x = 1090; x <= 1290; x += 40) for (const z of [871.4, 884.4]) add(new THREE.BoxGeometry(0.8, 9, 0.5), steel, x, 4.5, z);
   for (const z of [871.4, 884.4]) add(new THREE.BoxGeometry(201, 0.35, 0.35), steel, 1190, 9, z);
   const ty = heightAt(1220 + ox) - y; // tunnel on the rural road
@@ -1478,7 +1478,9 @@ function addDistrictScenery(g, wd, mats) {
     geo.computeVertexNormals();
     add(geo, mat, 0, 0, 0).receiveShadow = true;
   };
-  const roadMat = std(0x15161f), railMat = std(0xaab4c8), cyan = basic(0xd8d8d0), white = basic(0xdfe6ff);
+  const roadMat = std(0x15161f), railMat = std(0xaab4c8);
+  const cyan = new THREE.MeshLambertMaterial({ color: 0xc8ccd8, emissive: 0x0a0c12, side: THREE.DoubleSide });
+  const white = new THREE.MeshLambertMaterial({ color: 0xd2d6e4, emissive: 0x0a0c12, side: THREE.DoubleSide });
   const poleMat = std(0x2a2d40), lampMat = basic(0xfff0c0), leafMat = std(0x1f4d46);
   const postGeo = new THREE.BoxGeometry(0.14, 0.8, 0.14), poleGeo = new THREE.CylinderGeometry(0.08, 0.1, 4.5, 6);
   const lampGeo = new THREE.SphereGeometry(0.24, 6, 5), leafGeo = new THREE.ConeGeometry(1.6, 4.5, 6), trunkGeo = new THREE.CylinderGeometry(0.2, 0.2, 0.8, 5);
