@@ -65,7 +65,7 @@ export function makeAutoScale() {
 
 // Tilt the phone like a steering wheel. The angle at switch-on counts as straight ahead.
 export function makeTilt() {
-  const tilt = { on: false, axis: 0, sens: 1 };
+  const tilt = { on: false, axis: 0, sens: 1, dead: 2, invert: false };
   let zero = null;
   function read(e) {
     if (e.beta == null || e.gamma == null) return;
@@ -76,8 +76,10 @@ export function makeTilt() {
     const deg = Math.asin(Math.max(-1, Math.min(1, right))) * 180 / Math.PI;
     if (zero === null) zero = deg;
     const d = deg - zero;
-    tilt.axis = Math.sign(d) * Math.min(1, Math.max(0, Math.abs(d) - 2) * tilt.sens / 28);
+    const sign = tilt.invert ? -1 : 1;
+    tilt.axis = sign * Math.sign(d) * Math.min(1, Math.max(0, Math.abs(d) - tilt.dead) * tilt.sens / 28);
   }
+  tilt.recenter = () => { zero = null; tilt.axis = 0; };
   tilt.set = async (on) => {
     window.removeEventListener("deviceorientation", read);
     tilt.on = false; tilt.axis = 0; zero = null;

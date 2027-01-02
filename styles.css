@@ -79,6 +79,9 @@ a { color: inherit; text-decoration: none; }
   border-radius: 20px;
   overflow: hidden;
   background: #07060f;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
   border: 1px solid var(--border);
   box-shadow:
     0 0 70px rgba(94, 242, 255, 0.1),
@@ -220,6 +223,9 @@ canvas {
   gap: 8px;
   padding: 10px 12px 14px;
   pointer-events: none;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
   background: linear-gradient(to top, rgba(6, 6, 11, 0.55), transparent);
 }
 body.touch .touch-controls:not(.hidden) { display: flex; }

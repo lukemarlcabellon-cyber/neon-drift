@@ -900,6 +900,22 @@ document.addEventListener("input", (e) => {
     markPauseDirty();
     return;
   }
+  if (e.target.hasAttribute("data-tilt-sens")) {
+    tilt.sens = Math.max(0.5, Math.min(2, Number(e.target.value) / 100));
+    saveTiltSettings();
+    const el = panel.querySelector("[data-tilt-sens-val]");
+    if (el) el.textContent = `${Math.round(tilt.sens * 100)}%`;
+    markPauseDirty();
+    return;
+  }
+  if (e.target.hasAttribute("data-tilt-dead")) {
+    tilt.dead = Math.max(0, Math.min(8, Number(e.target.value)));
+    saveTiltSettings();
+    const el = panel.querySelector("[data-tilt-dead-val]");
+    if (el) el.textContent = `${tilt.dead}°`;
+    markPauseDirty();
+    return;
+  }
   const key = e.target.dataset && e.target.dataset.view;
   if (!key) return;
   view[key] = key === "mouse" ? e.target.checked : Number(e.target.value);
@@ -1812,7 +1828,11 @@ function settingsHtml(isPause) {
       <button class="btn btn-ghost setting-row" type="button" data-action="trans"><span>Transmission</span><span class="setting-val">${transLabel()}</span></button>
       <button class="btn btn-ghost setting-row" type="button" data-action="drv"><span>Wheel drive</span><span class="setting-val">${(car.drivetrain || "fwd").toUpperCase()}</span></button>
       ${isManual ? `<button class="btn btn-ghost setting-row" type="button" data-action="antistall"><span>Anti-stall assist</span><span class="setting-val">${car.antiStall ? "On" : "Off"}</span></button>` : ""}
-      ${canTilt ? `<button class="btn btn-ghost setting-row" type="button" data-action="tilt"><span>Tilt steering</span><span class="setting-val">${tilt.on ? "On" : "Off"}</span></button>` : ""}
+      ${canTilt ? `<button class="btn btn-ghost setting-row" type="button" data-action="tilt"><span>Tilt steering</span><span class="setting-val">${tilt.on ? "On" : "Off"}</span></button>
+      <label>Tilt sensitivity (<span data-tilt-sens-val>${Math.round(tilt.sens * 100)}%</span>) <input type="range" data-tilt-sens min="50" max="200" step="10" value="${Math.round(tilt.sens * 100)}"></label>
+      <label>Tilt deadzone (<span data-tilt-dead-val>${tilt.dead}°</span>) <input type="range" data-tilt-dead min="0" max="8" step="1" value="${tilt.dead}"></label>
+      <button class="btn btn-ghost setting-row" type="button" data-action="tilt-invert"><span>Invert tilt</span><span class="setting-val">${tilt.invert ? "On" : "Off"}</span></button>
+      <button class="btn btn-ghost setting-row" type="button" data-action="tilt-zero"><span>Recenter tilt</span><span class="setting-val">Zero</span></button>` : ""}
       <button class="btn btn-ghost setting-row" type="button" data-action="vehicle"><span>Vehicle</span><span class="setting-val">${getVehicle(car.vehicleId).name}</span></button>
       <label><input type="checkbox" data-view="mouse" ${view.mouse ? "checked" : ""}> Steer with mouse</label>
       <label>Mouse sensitivity <input type="range" data-view="sens" min="50" max="200" step="10" value="${view.sens}"></label>
@@ -2672,13 +2692,14 @@ window.addEventListener("keyup", (e) => {
 
 window.addEventListener("blur", clearInput);
 
-// Touch buttons: steering, gas, brake, handbrake
+// Touch buttons: steering, gas, brake, handbrake (per-pointer tracking for 3+ finger multi-touch)
 document.querySelectorAll(".tbtn[data-key]:not(.pedal)").forEach((btn) => {
-  const key = btn.dataset.key;
+  const key = btn.dataset.key, ptrs = new Set();
   const on = (e) => {
     if (editingLayout) return;
     e.preventDefault();
     sound.wake();
+    if (e.pointerId != null) ptrs.add(e.pointerId);
     input[key] = true;
     btn.classList.add("active");
     if (btn.setPointerCapture && e.pointerId != null) {
@@ -2686,7 +2707,11 @@ document.querySelectorAll(".tbtn[data-key]:not(.pedal)").forEach((btn) => {
     }
   };
   const off = (e) => {
-    if (e) e.preventDefault();
+    if (e) {
+      e.preventDefault();
+      if (e.pointerId != null) ptrs.delete(e.pointerId);
+    }
+    if (ptrs.size > 0) return;
     input[key] = false;
     btn.classList.remove("active");
   };
@@ -2696,6 +2721,18 @@ document.querySelectorAll(".tbtn[data-key]:not(.pedal)").forEach((btn) => {
   btn.addEventListener("lostpointercapture", off);
   btn.addEventListener("contextmenu", (e) => e.preventDefault());
 });
+
+// Prevent mobile browsers from hijacking 3+ finger touches as system/pinch gestures during play.
+const gameWrapEl = byId("game-wrap");
+if (gameWrapEl) {
+  const guardMultiTouch = (e) => {
+    if (state !== "playing" || editingLayout) return;
+    if (e.target && e.target.tagName === "INPUT") return;
+    e.preventDefault();
+  };
+  gameWrapEl.addEventListener("touchstart", guardMultiTouch, { passive: false });
+  gameWrapEl.addEventListener("touchmove", guardMultiTouch, { passive: false });
+}
 
 // Lever pedals: the higher the finger, the harder the press. Slide to adjust.
 document.querySelectorAll(".pedal").forEach((btn) => {
@@ -2718,7 +2755,7 @@ document.querySelectorAll(".pedal").forEach((btn) => {
     if (key !== "clutch") btn.style.setProperty("--fill", "0%");
   };
   btn.addEventListener("pointerdown", (e) => {
-    if (editingLayout) return;
+    if (editingLayout || id !== null) return;
     e.preventDefault();
     sound.wake();
     id = e.pointerId;
@@ -2817,6 +2854,14 @@ panel.addEventListener("click", (e) => {
     refreshSettingsView();
   } else if (act === "tilt") {
     setTilt(!tilt.on).then(() => refreshSettingsView());
+  } else if (act === "tilt-invert") {
+    tilt.invert = !tilt.invert;
+    saveTiltSettings();
+    refreshSettingsView();
+  } else if (act === "tilt-zero") {
+    tilt.recenter();
+    const el = panel.querySelector('[data-action="tilt-zero"] .setting-val');
+    if (el) { el.textContent = "Centered!"; setTimeout(() => { if (el.isConnected) el.textContent = "Zero"; }, 900); }
   } else if (act === "vehicle") {
     returnToAfterPick = state === "paused" ? "paused" : "settings";
     resumeAfterPick = false;
@@ -3259,6 +3304,17 @@ document.getElementById("rotate-btn").addEventListener("click", async () => {
 
 // Tilt steering (touch screens)
 const tilt = makeTilt();
+function saveTiltSettings() {
+  try { localStorage.setItem("neondrift_tilt", JSON.stringify({ sens: tilt.sens, dead: tilt.dead, invert: tilt.invert })); } catch (e) { /* ignore */ }
+}
+try {
+  const st = JSON.parse(localStorage.getItem("neondrift_tilt") || "null");
+  if (st && typeof st === "object") {
+    if (Number.isFinite(st.sens)) tilt.sens = Math.max(0.5, Math.min(2, st.sens));
+    if (Number.isFinite(st.dead)) tilt.dead = Math.max(0, Math.min(8, st.dead));
+    if (typeof st.invert === "boolean") tilt.invert = st.invert;
+  }
+} catch (e) { /* ignore */ }
 const tiltBtn = byId("tilt-btn");
 async function setTilt(on) {
   const ok = await tilt.set(on);
@@ -3417,7 +3473,7 @@ if (steerWheelEl) {
     return Math.atan2(e.clientY - (r.top + r.height / 2), e.clientX - (r.left + r.width / 2)) * (180 / Math.PI);
   };
   steerWheelEl.addEventListener("pointerdown", (e) => {
-    if (editingLayout) return;
+    if (editingLayout || ptrId !== null) return;
     e.preventDefault();
     sound.wake();
     ptrId = e.pointerId;
