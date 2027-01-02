@@ -1225,3 +1225,7 @@ body.editing-layout #clutch-pedal {
 .hs-gate { filter: brightness(1.6) drop-shadow(0 0 2px #000) drop-shadow(0 0 1px #000); }
 .hs-btn, .hs-clutch-pill { box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.55), 0 2px 8px rgba(0, 0, 0, 0.6); text-shadow: 0 1px 2px #000; }
 .hs-clutch-pill { background-color: rgba(16, 18, 38, 0.85); }
+
+/* 5-speed: three full gates, R is under 5th */
+.hs-grid:has(.hs-gate.five) { grid-template-columns: repeat(3, 38px); grid-template-areas: "g1 g3 g5" ". gn ." "g2 g4 g6"; }
+.hs-gate.five { background-size: 100% 2px, 2px 100%, 2px 100%, 2px 100%, 0 0; background-position: left 0 center, left 0 top, center top, right top, right bottom; }

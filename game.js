@@ -376,8 +376,11 @@ function syncManualShifter() {
   }
   const slot = car.gear === "D" ? String(car.gearIdx) : car.gear === "R" ? "R" : "N";
   const speeds = getBox(getVehicle(car.vehicleId), true).tops.length;
+  document.querySelector(".hs-gate")?.classList.toggle("five", speeds < 6);
   for (const b of hsBtns) {
-    if (b.dataset.slot === "6") b.style.visibility = speeds < 6 ? "hidden" : "";
+    // 5-speed: no 6th, and R takes its place under 5th
+    if (b.dataset.slot === "6") b.style.display = speeds < 6 ? "none" : "";
+    if (b.dataset.slot === "R") b.style.gridArea = speeds < 6 ? "g6" : "gr";
     const isAct = b.dataset.slot === slot;
     b.classList.toggle("active", isAct);
     b.setAttribute("aria-checked", isAct ? "true" : "false");
@@ -2729,6 +2732,7 @@ function moveLever(e) {
   placeKnob(leverAt);
 }
 
+const slotPos6Shown = () => hsBtns.find((x) => x.dataset.slot === "6").style.display !== "none";
 function slotPos(slot) {
   const b = hsBtns.find((x) => x.dataset.slot === slot);
   return { x: b.offsetLeft + b.offsetWidth / 2, y: b.offsetTop + b.offsetHeight / 2 };
@@ -2744,18 +2748,19 @@ function gatePoint(e) {
   const k = r.width / hsGrid.offsetWidth || 1;
   const px = (e.clientX - r.left) / k, py = (e.clientY - r.top) / k;
   const n = slotPos("N");
-  const columns = [["1", "2"], ["3", "4"], ["5", "6"], [null, "R"]].map(([up, down]) => {
+  const five = !slotPos6Shown();
+  const columns = (five ? [["1", "2"], ["3", "4"], ["5", "R"]] : [["1", "2"], ["3", "4"], ["5", "6"], [null, "R"]]).map(([up, down]) => {
     const d = slotPos(down);
     return { x: d.x, top: up ? slotPos(up).y : n.y, bottom: d.y };
   });
-  if (Math.abs(py - n.y) < 16) return { x: Math.max(columns[0].x, Math.min(columns[3].x, px)), y: n.y };
+  if (Math.abs(py - n.y) < 16) return { x: Math.max(columns[0].x, Math.min(columns[columns.length - 1].x, px)), y: n.y };
   const col = columns.reduce((best, c) => (Math.abs(c.x - px) < Math.abs(best.x - px) ? c : best));
   return { x: col.x, y: Math.max(col.top, Math.min(col.bottom, py)) };
 }
 function nearestSlot(p) {
   if (Math.abs(p.y - slotPos("N").y) < 16) return "N";
   const dist = (s) => Math.hypot(slotPos(s).x - p.x, slotPos(s).y - p.y);
-  return ["1", "2", "3", "4", "5", "6", "R"].reduce((a, b) => (dist(b) < dist(a) ? b : a));
+  return ["1", "2", "3", "4", "5", "6", "R"].filter((s) => s !== "6" || slotPos6Shown()).reduce((a, b) => (dist(b) < dist(a) ? b : a));
 }
 function engageSlot(slot) {
   const res = selectHPattern(car, slot, input.clutch);

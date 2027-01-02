@@ -72,7 +72,7 @@ Gear top speed = `redline / (ratio * final) * tyreM * 60 / 1000`; pull per gear 
 - **Gearbox & Clutch (`gearbox.js`)**:
   - Modes: `auto` (6-speed with `0.65 s` lift-off upshift hold, `upMin = downAt + 0.10` anti-hunting hysteresis, and smooth shift RPM glide), `cvt` (`cvtRatio` `0.58..3.4`), `clutch` (H-pattern + sequential + analog clutch `0..1`), plus temporary `M` sequential shift mode.
   - Shift lock: cannot leave `P` without brake; `P` and `R` require `|v| <= 1.5/3.6 m/s`.
-  - Clutch bite: `engage = clamp01((0.65 - clutch) / 0.30)`. The pedal springs back at most `0.9 /s`.
+  - Clutch bite: `engage = clamp01((0.65 - clutch) / 0.30)`. The pedal springs back at most `0.9 /s` below `2 m/s` (smooth pull-away) and follows at once when rolling; manual shifts have no drive cut.
   - Quick release: the raw pedal goes from `> 0.6` to `< 0.15` within `0.8 s` (a clutch key always counts as quick).
   - Stall rule (`PULL_GAS` in `engine.js`), applies while road speed is below 60% of the gear's idle speed: 1st/2nd/R stall on a quick release with gas `< 0.08`; 3rd needs a slow release and gas `>= 0.45`; 4th a slow release and gas `>= 0.8`; 5th/6th cannot pull away. A gear that cannot pull (`car.bog`) gets no drive force, creep or idle governor.
   - Stall trigger: RPM `< 500` with engage `> 0.5` for `0.25 s`, also when braked to a stop in gear. Anti-stall ON disables `car.bog` and the stall. Restart with ENG while holding the clutch or in neutral.
