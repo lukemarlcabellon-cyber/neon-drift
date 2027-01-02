@@ -966,9 +966,13 @@ function makeTexturedBuildingMesh(w, h, d, wallMat, roofMat) {
     uv.setXY(i, uv.getX(i) * Math.max(1, Math.round(faceW / 12)) + (Math.round(w * 3 + h) % 5) / 5, uv.getY(i) * Math.max(1, Math.round(h / 16)));
   }
   uv.needsUpdate = true;
-  const m = new THREE.Mesh(geo, [wallMat, wallMat, roofMat, roofMat, wallMat, wallMat]);
-  m.userData.castShadow = true; m.receiveShadow = true;
-  return m;
+  const g = new THREE.Group();
+  const walls = new THREE.Mesh(geo, wallMat);
+  walls.userData.castShadow = true; walls.receiveShadow = true;
+  const roof = new THREE.Mesh(new THREE.PlaneGeometry(w, d), roofMat);
+  roof.rotation.x = -Math.PI / 2; roof.position.y = h / 2 + 0.01; roof.receiveShadow = true;
+  g.add(walls, roof);
+  return g;
 }
 
 export function buildMapScene(wd, mats, makeParkedCarMesh) {

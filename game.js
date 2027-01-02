@@ -603,6 +603,36 @@ function bodyMat(hex) {
 }
 
 // ---------- Car mesh ----------
+const PARKED_TYRE_GEO = new THREE.CylinderGeometry(0.31, 0.31, 0.22, 8);
+PARKED_TYRE_GEO.rotateZ(Math.PI / 2);
+const PARKED_HUB_GEO = new THREE.CylinderGeometry(0.18, 0.18, 0.23, 8);
+PARKED_HUB_GEO.rotateZ(Math.PI / 2);
+const PARKED_GLASS_MAT = new THREE.MeshStandardMaterial({ color: 0x0a101c, roughness: 0.12, metalness: 0.65 });
+
+function makeParkedCarMesh(colorHex) {
+  const g = new THREE.Group(), bm = bodyMat(colorHex);
+  const put = (w, h, d, x, y, z, mat, cast = false) => {
+    const m = new THREE.Mesh(UNIT_BOX, mat);
+    m.scale.set(w, h, d); m.position.set(x, y, z);
+    if (cast) m.userData.castShadow = true;
+    g.add(m); return m;
+  };
+  put(1.82, 0.56, 4.16, 0, 0.50, 0, bm, true);
+  put(1.56, 0.46, 2.08, 0, 0.99, -0.14, bm);
+  put(1.59, 0.38, 1.98, 0, 0.99, -0.14, PARKED_GLASS_MAT);
+  put(1.74, 0.16, 0.12, 0, 0.34, 2.06, M.darkTrim);
+  put(1.74, 0.16, 0.12, 0, 0.34, -2.06, M.darkTrim);
+  for (const sx of [-0.62, 0.62]) {
+    put(0.34, 0.13, 0.04, sx, 0.58, 2.08, M.head);
+    put(0.36, 0.14, 0.04, sx, 0.62, -2.08, M.tail);
+  }
+  for (const sx of [-0.82, 0.82]) for (const sz of [1.35, -1.35]) {
+    const t = new THREE.Mesh(PARKED_TYRE_GEO, M.rubber); t.position.set(sx, 0.31, sz); g.add(t);
+    const h = new THREE.Mesh(PARKED_HUB_GEO, M.hub); h.position.set(sx, 0.31, sz); g.add(h);
+  }
+  return { group: g };
+}
+
 function makeCarMesh(colorHex, isPlayer) {
   return buildRoundedCarMesh({
     colorHex,
@@ -1070,7 +1100,7 @@ canvas.addEventListener("wheel", (e) => {
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 sun.shadow.mapSize.set(isTouch ? 512 : 1024, isTouch ? 512 : 1024);
-Object.assign(sun.shadow.camera, { left: -32, right: 32, top: 32, bottom: -32, near: 12, far: 130 });
+Object.assign(sun.shadow.camera, isTouch ? { left: -24, right: 24, top: 24, bottom: -24, near: 12, far: 110 } : { left: -32, right: 32, top: 32, bottom: -32, near: 12, far: 130 });
 sun.shadow.bias = -0.0005;
 sun.shadow.normalBias = 0.025;
 sun.shadow.radius = 2.4;
@@ -1081,8 +1111,8 @@ const haloMats = [0x5ef2ff, 0xb388ff].map((color) => new THREE.MeshBasicMaterial
 }));
 const GFX_TIERS = {
   low:    { id: "low",    label: "Low",    short: "LO", shadows: false, shadowSize: 0,    far: 220, cull: 175, trafficFar: 110, fog: 0.0062, spot: false, reflector: false, env: false, worldEnv: false, roadSpec: 0,    skyHalo: 0.25, stars: 0.60, lambertWorld: true,  blobTraffic: true,  highCockpit: false },
-  medium: { id: "medium", label: "Medium", short: "MD", shadows: true,  shadowSize: 1024, far: 275, cull: 200, trafficFar: 120, fog: 0.0052, spot: true,  reflector: false, env: true,  worldEnv: false, roadSpec: 0.55, skyHalo: 0.65, stars: 0.85, lambertWorld: false, blobTraffic: false, highCockpit: true  },
-  high:   { id: "high",   label: "High",   short: "HI", shadows: true,  shadowSize: 2048, far: 360, cull: 250, trafficFar: 150, fog: 0.0044, spot: true,  reflector: true,  env: true,  worldEnv: true,  roadSpec: 1.00, skyHalo: 1.00, stars: 1.00, lambertWorld: false, blobTraffic: false, highCockpit: true  },
+  medium: { id: "medium", label: "Medium", short: "MD", shadows: true,  shadowSize: isTouch ? 768 : 1024,  far: 275, cull: 200, trafficFar: 120, fog: 0.0052, spot: true,  reflector: false, env: true,  worldEnv: false, roadSpec: 0.55, skyHalo: 0.65, stars: 0.85, lambertWorld: false, blobTraffic: false, highCockpit: true  },
+  high:   { id: "high",   label: "High",   short: "HI", shadows: true,  shadowSize: isTouch ? 1024 : 2048, far: 360, cull: 250, trafficFar: 150, fog: 0.0044, spot: true,  reflector: true,  env: true,  worldEnv: true,  roadSpec: 1.00, skyHalo: 1.00, stars: 1.00, lambertWorld: false, blobTraffic: false, highCockpit: true  },
 };
 let gfxQuality = isTouch ? "low" : "medium";
 const autoScale = makeAutoScale(() => resize());
@@ -1452,7 +1482,7 @@ function loadWorld(wd) {
       if (obj.geometry && typeof obj.geometry.dispose === "function") obj.geometry.dispose();
     });
   }
-  const built = buildMapScene(wd, mapMats, (hex) => makeCarMesh(hex, false));
+  const built = buildMapScene(wd, mapMats, (hex) => makeParkedCarMesh(hex));
   worldGroup = built.group;
   targetFx = built.targetFx;
   for (const tc of trafficCars) tc.glow?.dispose();
