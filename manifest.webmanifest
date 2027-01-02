@@ -1,0 +1,9 @@
+{
+  "name": "NEON DRIFT — 3D Car Parking Simulator",
+  "short_name": "NEON DRIFT",
+  "start_url": "./index.html",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#090a14",
+  "theme_color": "#090a14"
+}
