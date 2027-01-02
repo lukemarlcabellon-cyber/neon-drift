@@ -73,22 +73,19 @@ export function createRoadReflector() {
       void main() {
         if (vProjUv.w <= 0.0) discard;
         vec2 uv = vProjUv.xy / vProjUv.w;
-        float wetRaw = sin(vWorldPos.x * 0.22 + 0.5) * cos(vWorldPos.z * 0.22 - 0.4)
-                     + 0.45 * sin(vWorldPos.x * 0.11 - vWorldPos.z * 0.15)
-                     + 0.20 * cos(vWorldPos.x * 0.63 + vWorldPos.z * 0.57);
-        float wetMask = smoothstep(-0.08, 0.52, wetRaw);
-        float puddle = 0.12 + 0.88 * wetMask;
-        float rippleAmp = mix(0.0045, 0.0018, wetMask);
-        float rippleX = sin(vWorldPos.x * 5.3 + vWorldPos.z * 3.7) * rippleAmp;
-        float rippleY = cos(vWorldPos.z * 6.1 - vWorldPos.x * 4.2) * (rippleAmp * 1.6);
+        float wetRaw = sin(vWorldPos.x * 0.16 + 0.5) * cos(vWorldPos.z * 0.16 - 0.4)
+                     + 0.45 * sin(vWorldPos.x * 0.09 - vWorldPos.z * 0.12);
+        float wetMask = smoothstep(-0.25, 0.65, wetRaw);
+        float puddle = 0.28 + 0.72 * wetMask;
+        float rippleX = sin(vWorldPos.x * 5.3 + vWorldPos.z * 3.7) * 0.0022;
+        float rippleY = cos(vWorldPos.z * 6.1 - vWorldPos.x * 4.2) * 0.0036;
         vec3 refl = texture2D(tRefl, clamp(uv + vec2(rippleX, rippleY), 0.002, 0.998)).rgb;
         vec3 viewDir = normalize(uCamPos - vWorldPos);
-        float fresnel = 0.18 + 0.82 * pow(1.0 - clamp(viewDir.y, 0.0, 1.0), 3.0);
+        float fresnel = 0.25 + 0.75 * pow(1.0 - clamp(viewDir.y, 0.0, 1.0), 2.6);
         float distFade = 1.0 - smoothstep(45.0, 165.0, length(uCamPos - vWorldPos));
-        vec3 n = normalize(vec3(rippleX * 14.0, 1.0, rippleY * 14.0));
         vec3 sDir = normalize(uSunDir);
         vec3 hVec = normalize(sDir + viewDir);
-        float glint = pow(max(dot(n, hVec), 0.0), 96.0) * wetMask * smoothstep(-0.02, 0.16, sDir.y) * 0.28;
+        float glint = pow(max(hVec.y, 0.0), 18.0) * wetMask * smoothstep(-0.02, 0.16, sDir.y) * 0.08;
         vec3 finalCol = refl + uSunCol * glint;
         gl_FragColor = vec4(finalCol, uOpacity * puddle * fresnel * distFade);
         #include <tonemapping_fragment>
