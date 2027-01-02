@@ -516,7 +516,7 @@ export function makeCockpit(player, M, box, eye) {
     const spec = getVehicle(id);
     const nodes = {};
     const cabinMats = [];
-    const capMat = new THREE.MeshLambertMaterial({ color: currentPaint });
+    const capMat = new THREE.MeshLambertMaterial({ color: currentPaint, side: THREE.DoubleSide }); // solid from inside too
     const glassLMat = new THREE.MeshBasicMaterial({ map: left.rt.texture, toneMapped: true });
     const glassRMat = new THREE.MeshBasicMaterial({ map: right.rt.texture, toneMapped: true });
     const glassCMat = new THREE.MeshBasicMaterial({ map: rear.rt.texture, toneMapped: true });

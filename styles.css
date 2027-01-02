@@ -1217,3 +1217,11 @@ body.editing-layout #clutch-pedal {
 
 /* Handbrake stays in the same visible spot in manual and automatic */
 .touch-controls [data-key="hand"] { position: absolute !important; right: 29.5%; bottom: 124px; }
+
+/* H-shifter: no backing panel, only the gate, gears, knob and clutch */
+.h-shifter { background: none; border-color: transparent; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; }
+.h-shifter.grind { border-color: transparent; box-shadow: none; }
+.h-shifter.grind .hs-grid { filter: drop-shadow(0 0 6px #ff4d6d); }
+.hs-gate { filter: brightness(1.6) drop-shadow(0 0 2px #000) drop-shadow(0 0 1px #000); }
+.hs-btn, .hs-clutch-pill { box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.55), 0 2px 8px rgba(0, 0, 0, 0.6); text-shadow: 0 1px 2px #000; }
+.hs-clutch-pill { background-color: rgba(16, 18, 38, 0.85); }

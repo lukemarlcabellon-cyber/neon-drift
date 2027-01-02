@@ -46,6 +46,8 @@ export function setGearboxType(car, type) {
 export function selectHPattern(car, slot, clutchPressed) {
   const isClutchMode = car.trans === "clutch";
   if (car.gear === "P" && !car.brakePedal) return { ok: false, reason: "brake" };
+  // Already in this gear: nothing moves, so nothing grinds
+  if ((slot === "R" && car.gear === "R") || (car.gear === "D" && Number(slot) === car.gearIdx)) return { ok: true };
   if (slot === "N") {
     car.gear = "N";
     car.gearIdx = 1;

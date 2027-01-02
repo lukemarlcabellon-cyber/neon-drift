@@ -2713,6 +2713,15 @@ if (antiStallBtn) {
 const hsKnob = byId("hs-knob");
 const hsGrid = hsKnob.parentElement;
 let leverPtr = null;
+let leverAt = null;
+const leverSlot = () => (car.gear === "D" ? String(car.gearIdx) : car.gear === "R" ? "R" : "N");
+const near = (p, slot) => Math.hypot(slotPos(slot).x - p.x, slotPos(slot).y - p.y) < 22;
+// The lever can only change column by going back through the neutral rail
+function moveLever(e) {
+  const p = gatePoint(e), ny = slotPos("N").y;
+  leverAt = Math.abs(leverAt.y - ny) > 1 && Math.abs(p.x - leverAt.x) > 1 ? { x: leverAt.x, y: ny } : p;
+  placeKnob(leverAt);
+}
 
 function slotPos(slot) {
   const b = hsBtns.find((x) => x.dataset.slot === slot);
@@ -2752,20 +2761,26 @@ hsGrid.addEventListener("pointerdown", (e) => {
   if (editingLayout || leverPtr !== null) return;
   e.preventDefault();
   sound.wake();
+  // A shift starts only by grabbing the knob on the current gear
+  const r = hsGrid.getBoundingClientRect(), k = r.width / hsGrid.offsetWidth || 1;
+  if (!near({ x: (e.clientX - r.left) / k, y: (e.clientY - r.top) / k }, leverSlot())) return;
+  leverAt = slotPos(leverSlot());
   leverPtr = e.pointerId;
   hsKnob.classList.add("dragging");
   try { hsGrid.setPointerCapture(leverPtr); } catch (err) { /* ignore */ }
-  placeKnob(gatePoint(e));
 });
 hsGrid.addEventListener("pointermove", (e) => {
-  if (e.pointerId === leverPtr) placeKnob(gatePoint(e));
+  if (e.pointerId === leverPtr) moveLever(e);
 });
 for (const ev of ["pointerup", "pointercancel", "lostpointercapture"]) {
   hsGrid.addEventListener(ev, (e) => {
     if (e.pointerId !== leverPtr) return;
     leverPtr = null;
     hsKnob.classList.remove("dragging");
-    if (ev === "pointerup") engageSlot(nearestSlot(gatePoint(e)));
+    if (ev === "pointerup") moveLever(e);
+    const slot = nearestSlot(leverAt);
+    // Same gear or released between gates: snap back silently
+    if (ev === "pointerup" && slot !== leverSlot() && near(leverAt, slot)) engageSlot(slot);
     else syncUi();
   });
 }
