@@ -65,29 +65,19 @@ export function createRoadReflector() {
     fragmentShader: `
       uniform sampler2D tRefl;
       uniform vec3 uCamPos;
-      uniform vec3 uSunDir;
-      uniform vec3 uSunCol;
       uniform float uOpacity;
       varying vec4 vProjUv;
       varying vec3 vWorldPos;
       void main() {
         if (vProjUv.w <= 0.0) discard;
         vec2 uv = vProjUv.xy / vProjUv.w;
-        float wetRaw = sin(vWorldPos.x * 0.16 + 0.5) * cos(vWorldPos.z * 0.16 - 0.4)
-                     + 0.45 * sin(vWorldPos.x * 0.09 - vWorldPos.z * 0.12);
-        float wetMask = smoothstep(-0.25, 0.65, wetRaw);
-        float puddle = 0.28 + 0.72 * wetMask;
         float rippleX = sin(vWorldPos.x * 5.3 + vWorldPos.z * 3.7) * 0.0022;
         float rippleY = cos(vWorldPos.z * 6.1 - vWorldPos.x * 4.2) * 0.0036;
         vec3 refl = texture2D(tRefl, clamp(uv + vec2(rippleX, rippleY), 0.002, 0.998)).rgb;
         vec3 viewDir = normalize(uCamPos - vWorldPos);
         float fresnel = 0.25 + 0.75 * pow(1.0 - clamp(viewDir.y, 0.0, 1.0), 2.6);
         float distFade = 1.0 - smoothstep(45.0, 165.0, length(uCamPos - vWorldPos));
-        vec3 sDir = normalize(uSunDir);
-        vec3 hVec = normalize(sDir + viewDir);
-        float glint = pow(max(hVec.y, 0.0), 18.0) * wetMask * smoothstep(-0.02, 0.16, sDir.y) * 0.08;
-        vec3 finalCol = refl + uSunCol * glint;
-        gl_FragColor = vec4(finalCol, uOpacity * puddle * fresnel * distFade);
+        gl_FragColor = vec4(refl, uOpacity * fresnel * distFade);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }
