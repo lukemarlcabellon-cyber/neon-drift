@@ -2722,12 +2722,14 @@ document.querySelectorAll(".tbtn[data-key]:not(.pedal)").forEach((btn) => {
   btn.addEventListener("contextmenu", (e) => e.preventDefault());
 });
 
-// Prevent mobile browsers from hijacking 3+ finger touches as system/pinch gestures during play.
+// Prevent mobile browsers from hijacking 3+ finger touches as system/pinch gestures during play,
+// without blocking normal click events on side/HUD buttons (Pause, Cam, LC, Lights, etc.).
 const gameWrapEl = byId("game-wrap");
 if (gameWrapEl) {
   const guardMultiTouch = (e) => {
     if (state !== "playing" || editingLayout) return;
-    if (e.target && e.target.tagName === "INPUT") return;
+    if (e.target && e.target.closest && e.target.closest(".side-btns, button:not(.tbtn), input, select, a")) return;
+    if (e.touches && e.touches.length < 2 && !(e.target && e.target.closest && e.target.closest(".tbtn, .pedal, .steer-wheel"))) return;
     e.preventDefault();
   };
   gameWrapEl.addEventListener("touchstart", guardMultiTouch, { passive: false });
