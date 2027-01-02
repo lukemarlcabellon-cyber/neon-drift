@@ -1,4 +1,4 @@
-const CACHE_NAME = "neondrift-v7";
+const CACHE_NAME = "neondrift-v8";
 const CORE_ASSETS = [
   "./",
   "./index.html",

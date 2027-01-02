@@ -1218,7 +1218,7 @@ function getLambertFor(stdMat) {
 }
 
 const TOD_PRESETS = [
-  { id: "night", label: "NGT", name: "Night", t: 0.00, zenith: 0x03040b, mid: 0x080c1f, horizon: 0x0c1026, bg: 0x0c1026, fog: 0x0c1026, hemiSky: 0x9cb4ff, hemiGnd: 0x1e1336, hemiI: 0.62, sunCol: 0xe4ecff, sunI: 0.9, sunOff: [32, 58, 22], sunSize: 0.0012, stars: 1.0, exp: 1.08, glow: 1.0, isSun: false },
+  { id: "night", label: "NGT", name: "Night", t: 0.00, zenith: 0x010205, mid: 0x040610, horizon: 0x070a18, bg: 0x070a18, fog: 0x070a18, hemiSky: 0x3b4d82, hemiGnd: 0x0a0814, hemiI: 0.24, sunCol: 0x8ea8ff, sunI: 0.34, sunOff: [32, 58, 22], sunSize: 0.0012, stars: 1.0, exp: 0.94, glow: 1.0, isSun: false },
   { id: "dawn",  label: "DWN", name: "Dawn",  t: 0.25, zenith: 0x1b2754, mid: 0x704568, horizon: 0xd97d6c, bg: 0xd97d6c, fog: 0xd97d6c, hemiSky: 0xffb38a, hemiGnd: 0x34233d, hemiI: 1.32, sunCol: 0xffc088, sunI: 1.85, sunOff: [-56, 22, 18], sunSize: 0.0018, stars: 0.2, exp: 1.08, glow: 0.45, isSun: true },
   { id: "day",   label: "DAY", name: "Day",   t: 0.50, zenith: 0x2f6ec4, mid: 0x67a3e0, horizon: 0xa2c3e6, bg: 0xa2c3e6, fog: 0xa2c3e6, hemiSky: 0xf0f7ff, hemiGnd: 0x626b80, hemiI: 1.65, sunCol: 0xfff6e5, sunI: 2.35, sunOff: [28, 72, 24], sunSize: 0.0015, stars: 0.0, exp: 0.96, glow: 0.0, isSun: true },
   { id: "dusk",  label: "DSK", name: "Dusk",  t: 0.75, zenith: 0x161233, mid: 0x5c2b56, horizon: 0xb85b5c, bg: 0xb85b5c, fog: 0xb85b5c, hemiSky: 0xffa07a, hemiGnd: 0x2d1c3d, hemiI: 1.35, sunCol: 0xffb36b, sunI: 2.20, sunOff: [58, 24, 18], sunSize: 0.0020, stars: 0.35, exp: 1.12, glow: 0.65, isSun: true },
@@ -1345,9 +1345,9 @@ function applyTimeOfDay() {
   const lampOn = Math.max(0, Math.min(1, (todGlow - 0.18) / 0.42));
   for (const mset of [mapMats, gfx.mats]) {
     if (!mset) continue;
-    if (mset.lampHead) mset.lampHead.color.setRGB(0.22 + 1.18 * lampOn, 0.24 + 1.96 * lampOn, 0.28 + 2.22 * lampOn);
-    if (mset.lampPool) mset.lampPool.opacity = lampOn * 0.85;
-    if (mset.lampHalo) mset.lampHalo.opacity = lampOn * 0.7;
+    if (mset.lampHead) mset.lampHead.color.setRGB(0.22 + 1.85 * lampOn, 0.20 + 1.55 * lampOn, 0.16 + 1.05 * lampOn);
+    if (mset.lampPool) mset.lampPool.opacity = lampOn * 0.95;
+    if (mset.lampHalo) mset.lampHalo.opacity = lampOn * 0.85;
   }
 
   const near = TOD_PRESETS[nearestPresetIdx(t)];

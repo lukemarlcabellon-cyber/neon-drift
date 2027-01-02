@@ -453,8 +453,8 @@ export function createMapMaterials() {
   const barkTex = makeBarkTexture();
   const foliageTex = makeFoliageTexture();
   const concreteTex = makeConcreteTexture();
-  const lampPoolTex = makeRadialSpriteTexture([[0, "rgba(170,240,255,0.34)"], [0.45, "rgba(120,200,255,0.12)"], [1, "rgba(0,0,0,0)"]]);
-  const lampHaloTex = makeRadialSpriteTexture([[0, "rgba(220,250,255,0.85)"], [0.3, "rgba(94,242,255,0.32)"], [1, "rgba(0,0,0,0)"]]);
+  const lampPoolTex = makeRadialSpriteTexture([[0, "rgba(255,226,175,0.62)"], [0.45, "rgba(255,195,120,0.22)"], [1, "rgba(0,0,0,0)"]]);
+  const lampHaloTex = makeRadialSpriteTexture([[0, "rgba(255,244,214,0.95)"], [0.3, "rgba(255,205,130,0.42)"], [1, "rgba(0,0,0,0)"]]);
   const bldgVariants = [0, 1, 2].map((v) => {
     const bt = makeBuildingTextures(v);
     return new THREE.MeshStandardMaterial({ map: bt.map, emissive: new THREE.Color(0xffffff), emissiveMap: bt.emissiveMap, emissiveIntensity: 1.25, roughness: 0.72, metalness: 0.06 });
@@ -1231,7 +1231,7 @@ function addWorldDetails(g, wd, ox, oz, mats) {
       const lx = l.x + fx * 1.42, lz = l.z + fz * 1.42;
       dummy.position.set(lx, 5.98, lz); dummy.rotation.set(0, l.rotY, 0); dummy.updateMatrix(); fixtures.setMatrixAt(i, dummy.matrix);
       dummy.position.set(lx, 5.93, lz); dummy.rotation.set(Math.PI / 2, l.rotY, 0); dummy.updateMatrix(); leds.setMatrixAt(i, dummy.matrix);
-      dummy.position.set(lx + fx * 0.8, 0.044, lz + fz * 0.8); dummy.rotation.set(-Math.PI / 2, 0, 0); dummy.scale.set(11.5, 11.5, 1); dummy.updateMatrix(); pools.setMatrixAt(i, dummy.matrix);
+      dummy.position.set(lx + fx * 0.8, 0.044, lz + fz * 0.8); dummy.rotation.set(-Math.PI / 2, 0, 0); dummy.scale.set(13.5, 13.5, 1); dummy.updateMatrix(); pools.setMatrixAt(i, dummy.matrix);
       const sp = new THREE.Sprite(mats.lampHalo); sp.position.set(lx, 5.82, lz); sp.scale.set(2.8, 2.8, 1); haloGroup.add(sp);
     });
     for (const im of [poles, arms, fixtures, leds, pools]) { im.instanceMatrix.needsUpdate = true; g.add(im); }
@@ -1480,11 +1480,11 @@ function addDistrictScenery(g, wd, mats) {
   makeIM(postGeo, railMat, postPts);
 
   const ground = (x, z) => [x + ox, heightAt(x + ox), z + oz];
-  const polePts = [], lampPts = [], leafPts = [], trunkPts = [];
+  const polePts = [], lampPts = [], poolPts = [], leafPts = [], trunkPts = [];
   const tryPole = (mx, mz) => {
     if (isOnAnyRoad(wd, mx, mz, 1.8)) return;
     const [px, y, pz] = ground(mx, mz);
-    polePts.push([px, y + 2.25, pz]); lampPts.push([px, y + 4.6, pz]);
+    polePts.push([px, y + 2.25, pz]); lampPts.push([px, y + 4.6, pz]); poolPts.push([px, y + 0.05, pz]);
   };
   const tryTree = (mx, mz) => {
     if (isOnAnyRoad(wd, mx, mz, 2.2)) return;
@@ -1501,7 +1501,16 @@ function addDistrictScenery(g, wd, mats) {
     tryTree(x + 16, 480 + (i % 2 ? -1 : 1) * 14.5);
     tryPole(x + 10, 30 + (i % 2 ? 1 : -1) * 14.2);
   }
-  makeIM(poleGeo, poleMat, polePts); makeIM(lampGeo, lampMat, lampPts);
+  makeIM(poleGeo, poleMat, polePts); makeIM(lampGeo, mats.lampHead || lampMat, lampPts);
+  if (poolPts.length && mats.lampPool) {
+    const dPools = new THREE.InstancedMesh(UNIT_PLANE, mats.lampPool, poolPts.length);
+    const dm = new THREE.Object3D();
+    poolPts.forEach(([x, y, z], i) => {
+      dm.position.set(x, y, z); dm.rotation.set(-Math.PI / 2, 0, 0); dm.scale.set(12, 12, 1); dm.updateMatrix();
+      dPools.setMatrixAt(i, dm.matrix);
+    });
+    dPools.instanceMatrix.needsUpdate = true; dPools.userData.isGround = true; g.add(dPools);
+  }
   makeIM(leafGeo, leafMat, leafPts); makeIM(trunkGeo, poleMat, trunkPts);
 
   const sign = (x, z, text, color) => {
