@@ -1200,6 +1200,7 @@ function applyTimeOfDay() {
   const tier = curTier();
   skyDome.uniforms.uHalo.value = tier.skyHalo * sunFade;
   skyDome.uniforms.uStarAmt.value = (p0.stars + (p1.stars - p0.stars) * u) * tier.stars;
+  skyDome.uniforms.uCloudAmt.value = tier.id === "low" ? 0 : tier.id === "medium" ? 0.65 : 1.0;
 
   // Staggered building windows & night halos (off in daytime)
   const rampGroup = (arr) => {
@@ -2359,6 +2360,7 @@ function frame(now) {
   for (const [vid, vg] of Object.entries(variantGroups)) vg.visible = vid === activeId && !inCar;
   player.interior.visible = !!inCar;
   syncModel(inCar);
+  if (skyDome.uniforms.uCloudAmt.value > 0) skyDome.uniforms.uTime.value = clockT;
   const skipPausedRender = state === "paused" && !picker?.open && !pauseDirty;
   if (!skipPausedRender) {
     if (state === "paused") updateCamera(0);

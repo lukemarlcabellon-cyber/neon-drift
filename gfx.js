@@ -2072,6 +2072,8 @@ export function createSkyDome() {
       uSunSize: { value: 0.0012 },
       uHalo: { value: 1.0 },
       uStarAmt: { value: 1.0 },
+      uCloudAmt: { value: 1.0 },
+      uTime: { value: 0.0 },
     },
     vertexShader: `
       varying vec3 vDir;
@@ -2090,12 +2092,42 @@ export function createSkyDome() {
       uniform float uSunSize;
       uniform float uHalo;
       uniform float uStarAmt;
+      uniform float uCloudAmt;
+      uniform float uTime;
       varying vec3 vDir;
 
       float hash31(vec3 p) {
         p = fract(p * vec3(443.897, 441.423, 437.195));
         p += dot(p, p.yzx + 19.19);
         return fract((p.x + p.y) * p.z);
+      }
+
+      float hash21(vec2 p) {
+        p = fract(p * vec2(123.34, 456.21));
+        p += dot(p, p + 45.32);
+        return fract(p.x * p.y);
+      }
+
+      float noise2(vec2 p) {
+        vec2 i = floor(p);
+        vec2 f = fract(p);
+        f = f * f * (3.0 - 2.0 * f);
+        float a = hash21(i);
+        float b = hash21(i + vec2(1.0, 0.0));
+        float c = hash21(i + vec2(0.0, 1.0));
+        float d = hash21(i + vec2(1.0, 1.0));
+        return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+      }
+
+      float fbm3(vec2 p) {
+        float v = 0.0;
+        float a = 0.5;
+        for (int i = 0; i < 3; i++) {
+          v += a * noise2(p);
+          p = p * 2.03 + vec2(17.1, 31.7);
+          a *= 0.5;
+        }
+        return v;
       }
 
       void main() {
@@ -2105,10 +2137,11 @@ export function createSkyDome() {
         col = mix(col, uZenith, smoothstep(0.28, 1.0, h));
 
         float cosA = max(dot(dir, normalize(uSunDir)), 0.0);
+        float horizonVis = smoothstep(-0.04, 0.08, dir.y);
+        float mie = pow(cosA, 4.0) * 0.22 * uHalo * (1.0 - smoothstep(0.0, 0.45, h));
         float disc = smoothstep(1.0 - uSunSize, 1.0 - uSunSize * 0.4, cosA);
         float halo = (pow(cosA, 10.0) * 0.32 + pow(cosA, 64.0) * 0.55) * uHalo;
-        float horizonVis = smoothstep(-0.04, 0.08, dir.y);
-        col += uSunCol * (disc * 1.45 + halo) * horizonVis;
+        col += uSunCol * (disc * 1.45 + halo + mie) * horizonVis;
 
         if (uStarAmt > 0.01 && h > 0.05) {
           vec3 grid = dir * 165.0;
@@ -2120,6 +2153,14 @@ export function createSkyDome() {
             float star = smoothstep(0.32, 0.04, d) * ((rnd - 0.982) / 0.018);
             col += vec3(0.82, 0.88, 1.0) * star * uStarAmt * smoothstep(0.05, 0.35, h) * 0.9;
           }
+        }
+
+        if (uCloudAmt > 0.01 && h > 0.02) {
+          vec2 cuv = dir.xz / (h + 0.14) * 1.35 + vec2(uTime * 0.004, uTime * 0.0018);
+          float n = fbm3(cuv);
+          float cov = smoothstep(0.50, 0.78, n) * smoothstep(0.02, 0.22, h) * uCloudAmt;
+          vec3 cloudLit = mix(uMid * 0.85 + vec3(0.06), uSunCol * 0.85 + uHorizon * 0.35, 0.35 + 0.65 * pow(cosA, 2.0));
+          col = mix(col, cloudLit, cov * 0.55);
         }
 
         gl_FragColor = vec4(col, 1.0);
