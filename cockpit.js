@@ -789,12 +789,23 @@ export function makeCockpit(player, M, box, eye) {
     update(car, steerAngle, dt = 1 / 60, isNight = false) {
       isReverse = car.gear === "R";
       if (car.vehicleId && car.vehicleId !== activeId) applyTheme(car.vehicleId);
+      // Engine-start vibration for steering wheel and shifter (Hilux most, Civic least; zero on shutoff)
+      const vibScale = { civic: 0.35, vios: 0.50, innova: 0.80, hilux: 1.00 }[activeId] ?? 0.5;
+      let startVib = 0;
+      if (car.engineOn !== false && !car.stalled) {
+        const ct = car.t || 0;
+        if ((car.cranking || 0) > 0) startVib = (Math.sin(ct * 56) * 0.6 + Math.sin(ct * 89 + 1.2) * 0.4) * 0.012 * vibScale;
+        else if ((car.flareTimer || 0) > 0) {
+          const f = car.flareTimer / 0.55;
+          startVib = (Math.sin((1 - f) * Math.PI * 2.5) * 0.65 + 0.5) * f * f * 0.028 * vibScale;
+        }
+      }
       if (activeGlb) {
         const { nodes, cabinMats } = activeGlb;
         const em = isNight ? 0.2 : 0.05;
         for (const m of cabinMats) if (m.emissiveIntensity !== em) m.emissiveIntensity = em;
         if (nodes.STEER?.isMesh && nodes.STEER.userData.baseQuat) {
-          _qTmp.setFromAxisAngle(_axisZ, -steerAngle);
+          _qTmp.setFromAxisAngle(_axisZ, -steerAngle + startVib);
           nodes.STEER.quaternion.copy(nodes.STEER.userData.baseQuat).multiply(_qTmp);
         }
         const driveNeedle = (node, val) => {
@@ -823,16 +834,17 @@ export function makeCockpit(player, M, box, eye) {
           nodes.PEDAL_CLUTCH.quaternion.copy(nodes.PEDAL_CLUTCH.userData.baseQuat).multiply(_qTmp.setFromAxisAngle(_axisX, -(car.clutch || 0) * 0.28));
         }
         if (nodes.SHIFTER?.userData.baseQuat) {
-          const sx = car.gear === "R" ? -0.14 : car.gear === "N" ? 0 : car.gear === "D" ? ((car.gearIdx || 1) % 2 === 1 ? 0.14 : -0.14) : 0.16;
-          const sz = car.gear === "D" ? (car.gearIdx <= 2 ? -0.12 : car.gearIdx >= 5 ? 0.12 : 0) : car.gear === "R" ? 0.12 : 0;
+          const sx = (car.gear === "R" ? -0.14 : car.gear === "N" ? 0 : car.gear === "D" ? ((car.gearIdx || 1) % 2 === 1 ? 0.14 : -0.14) : 0.16) + startVib * 0.9;
+          const sz = (car.gear === "D" ? (car.gearIdx <= 2 ? -0.12 : car.gearIdx >= 5 ? 0.12 : 0) : car.gear === "R" ? 0.12 : 0) + startVib * 0.6;
           _eTmp.set(sx, 0, sz, "YXZ");
           _qTmp.setFromEuler(_eTmp);
           nodes.SHIFTER.quaternion.copy(nodes.SHIFTER.userData.baseQuat).multiply(_qTmp);
         }
         return;
       }
-      const targetAngle = LEVER[car.gear] ?? -0.45;
+      const targetAngle = (LEVER[car.gear] ?? -0.45) + startVib * 0.9;
       lever.rotation.x += (targetAngle - lever.rotation.x) * (1 - Math.exp(-dt * 16));
+      lever.rotation.z = startVib * 0.6;
       const th = INTERIOR_THEMES[activeId] || INTERIOR_THEMES.civic;
       for (const [gName, pm] of Object.entries(gearPips)) {
         pm.color.setHex(car.gear === gName ? th.stitch : 0x2e3352);

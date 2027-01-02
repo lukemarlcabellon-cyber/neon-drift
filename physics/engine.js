@@ -75,8 +75,7 @@ export function stepEngine(car, input, spec, gearState, dt) {
     if (car.cranking === 0) {
       car.rpm = Math.max(car.rpm, spec.fuel === "diesel" ? 1150 : 1500);
     }
-  }
-  if ((car.flareTimer || 0) > 0) {
+  } else if ((car.flareTimer || 0) > 0) {
     car.flareTimer = Math.max(0, car.flareTimer - dt);
   }
 

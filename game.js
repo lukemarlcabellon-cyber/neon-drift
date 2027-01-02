@@ -880,8 +880,10 @@ let droop = 0;
 const sus = {
   pitch: spring(), roll: spring(), heave: spring(), t: 0, v: 0, h: 0, grade: 0, wasAir: false,
   bumpPitch: 0, bumpRoll: 0, bumpLift: 0,
+  startY: 0, startRx: 0, startRz: 0,
   wheelBump: { FL: spring(), FR: spring(), RL: spring(), RR: spring() },
 };
+const START_VIB_SCALE = { civic: 0.35, vios: 0.50, innova: 0.80, hilux: 1.00 };
 function stepSpring(s, target, dt, k = 110, damp = 8) {
   s.v += (k * (target - s.x) - damp * s.v) * dt;
   s.x += s.v * dt;
@@ -953,6 +955,28 @@ function updateSuspension() {
   const lug = car.lugShake || 0; // engine lugging rocks the body
   sprung.position.y += Math.sin(clockT * 55) * 0.012 * lug;
   sprung.rotation.z += Math.sin(clockT * 47) * 0.01 * lug;
+  // Engine start vibration: cranking (small uneven shake) then catch flare (stronger jolt fading to idle); zero on shutoff
+  let svY = 0, svRx = 0, svRz = 0;
+  if (state === "playing" && car.engineOn !== false && !car.stalled) {
+    const sc = START_VIB_SCALE[car.vehicleId] ?? 0.5;
+    if ((car.cranking || 0) > 0) {
+      const odd = Math.sin(clockT * 52) * 0.6 + Math.sin(clockT * 83 + 1.1) * 0.4;
+      svY = odd * 0.0045 * sc;
+      svRz = odd * 0.006 * sc;
+      svRx = Math.cos(clockT * 67) * 0.0025 * sc;
+    } else if ((car.flareTimer || 0) > 0) {
+      const f = car.flareTimer / 0.55;
+      const env = f * f;
+      const jolt = Math.sin((1 - f) * Math.PI * 2.4) * 0.65 + 0.55;
+      svY = jolt * env * 0.011 * sc;
+      svRz = jolt * env * 0.016 * sc;
+      svRx = -env * 0.006 * sc;
+    }
+  }
+  sus.startY = svY; sus.startRx = svRx; sus.startRz = svRz;
+  sprung.position.y += svY;
+  sprung.rotation.x += svRx;
+  sprung.rotation.z += svRz;
   // Wheels hang down in the air and bounce with spring-damper rebound over rough ground.
   droop += ((car.air ? 0.1 : 0) - droop) * (1 - Math.exp(-dt * (car.air ? 7 : 25)));
   wheelRest.forEach((y, w) => {
@@ -1469,6 +1493,7 @@ const renderPose = { x: 0, z: 0, h: 0 };
 const _wp = { x: 0, z: 0 };
 const _fpBodyQuat = new THREE.Quaternion();
 const _fpCamQuat = new THREE.Quaternion();
+const _fpSprungQuat = new THREE.Quaternion();
 const _fpEuler = new THREE.Euler(0, 0, 0, "YXZ");
 
 function snapPose() {
@@ -2041,11 +2066,13 @@ function updateCamera(dt) {
     const rollSlope = gNow.roll;
     _fpEuler.set(-Math.atan(pitchSlope), h, Math.atan(rollSlope), "YXZ");
     _fpBodyQuat.setFromEuler(_fpEuler);
-    // The driver rides on the springs with the cabin, so the road tips and leans.
-    camera.position.set(ex + sx * 0.35, ey + sy * 0.35, ez).applyQuaternion(sprung.quaternion);
-    camera.position.y += sprung.position.y;
+    // The driver rides on the springs with the cabin, excluding engine-start shake so FP camera stays steady.
+    _fpEuler.set(sprung.rotation.x - sus.startRx, sprung.rotation.y, sprung.rotation.z - sus.startRz, "YXZ");
+    _fpSprungQuat.setFromEuler(_fpEuler);
+    camera.position.set(ex + sx * 0.35, ey + sy * 0.35, ez).applyQuaternion(_fpSprungQuat);
+    camera.position.y += sprung.position.y - sus.startY;
     camera.position.applyQuaternion(_fpBodyQuat);
-    _fpBodyQuat.multiply(sprung.quaternion);
+    _fpBodyQuat.multiply(_fpSprungQuat);
     camera.position.x += wp.x;
     camera.position.y += gNow.y;
     camera.position.z += wp.z;

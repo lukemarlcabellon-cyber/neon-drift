@@ -85,6 +85,10 @@ Gear top speed = `redline / (ratio * final) * tyreM * 60 / 1000`; pull per gear 
 - **Rough-Road Suspension (`game.js`)**:
   - Body-only pitch, roll, and heave scaled by `sqrt(1100 / weightKg)` and `100 / sus.k`, smoothed via `1 - exp(-dt * 12)` (no sudden entry/exit jumps), full below `20 km/h`, fading smoothly `20..60 km/h`, steady above `60 km/h`, with zero camera shake.
   - Per-wheel unsprung spring-damper (`FL`, `FR`, `RL`, `RR`; `k = 240`, `damp = 16`, clamped `-0.08..0.14 m`) tracks `roughAt` at all speeds with realistic rebound.
+- **Engine Start Vibration (`physics/engine.js`, `game.js`, `cockpit.js`)**:
+  - `car.flareTimer` (`0.55 s`) counts down only after `car.cranking` (`1.0 s`) finishes.
+  - Cranking produces a small, quick, uneven shake; engine catch (`flareTimer`) produces a stronger jolt fading smoothly to idle; shutoff produces none.
+  - Applied to car body, cabin, steering wheel, and shifter (scaled `civic 0.35`, `vios 0.50`, `innova 0.80`, `hilux 1.00`) while keeping the first-person camera steady.
 - **Airtime (`airtime.js`)**:
   - Only when `surface.canJump` is true (disabled inside car park), `|v| > 12 m/s`, and road drops `> 0.08 m` below ballistic trajectory in `0.25 s`.
   - Ballistic integration uses `GRAVITY = 9.81 m/s²`.
