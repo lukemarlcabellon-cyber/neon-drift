@@ -194,28 +194,40 @@ function makeAsphaltTextures() {
   const dImg = dx.createImageData(S, S), bImg = bx.createImageData(S, S), rImg = rx.createImageData(S, S);
   const rng = mulberry32(1337);
   for (let y = 0; y < S; y++) {
+    const ty = (y / S) * Math.PI * 2;
     for (let x = 0; x < S; x++) {
+      const tx = (x / S) * Math.PI * 2;
       const i = (y * S + x) * 4;
-      const grain = (rng() - 0.5) * 20, speck = rng() > 0.92 ? 14 : rng() < 0.07 ? -10 : 0;
-      const base = Math.max(15, Math.min(58, Math.round(26 + grain * 0.38 + speck * 0.42)));
-      dImg.data[i] = base; dImg.data[i + 1] = base; dImg.data[i + 2] = Math.min(70, base + 5); dImg.data[i + 3] = 255;
-      const bVal = Math.max(0, Math.min(255, Math.round(128 + grain * 2.1 + speck * 1.6)));
+      // Seamless multi-frequency mineral variation + subtle longitudinal wear
+      const macro = Math.sin(tx * 2 + ty) * 3.5 + Math.cos(tx - ty * 3 + 0.6) * 2.5;
+      const wear = Math.sin(tx * 4) * 2.2;
+      const grain = (rng() - 0.5) * 26;
+      const speck = rng() > 0.90 ? 18 : rng() < 0.08 ? -12 : 0;
+      const base = Math.max(22, Math.min(78, Math.round(38 + macro + wear + grain * 0.45 + speck * 0.55)));
+      dImg.data[i] = base;
+      dImg.data[i + 1] = Math.min(82, base + 1);
+      dImg.data[i + 2] = Math.min(90, base + 6);
+      dImg.data[i + 3] = 255;
+      const bVal = Math.max(0, Math.min(255, Math.round(128 + grain * 2.4 + speck * 1.9)));
       bImg.data[i] = bImg.data[i + 1] = bImg.data[i + 2] = bVal; bImg.data[i + 3] = 255;
-      const rVal = Math.max(180, Math.min(240, Math.round(212 + grain * 0.65)));
+      const rVal = Math.max(175, Math.min(242, Math.round(212 - wear * 2.0 + grain * 0.55)));
       rImg.data[i] = rImg.data[i + 1] = rImg.data[i + 2] = rVal; rImg.data[i + 3] = 255;
     }
   }
   dx.putImageData(dImg, 0, 0); bx.putImageData(bImg, 0, 0); rx.putImageData(rImg, 0, 0);
-  for (let i = 0; i < 2600; i++) { // stone chips
-    const px = rng() * (S - 4), py = rng() * (S - 4), r = 0.6 + rng() * 1.4, v = 38 + Math.floor(rng() * 42);
-    dx.fillStyle = `rgb(${v},${v},${v + 6})`; dx.beginPath(); dx.arc(px + 2, py + 2, r, 0, Math.PI * 2); dx.fill();
-    bx.fillStyle = "rgb(178,178,178)"; bx.fillRect(px + 1, py + 1, r * 1.6, r * 1.6);
+  // Crushed granite & quartz aggregate chips
+  for (let i = 0; i < 4200; i++) {
+    const px = rng() * (S - 4), py = rng() * (S - 4), r = 0.5 + rng() * 1.35;
+    const v = rng() > 0.72 ? 64 + Math.floor(rng() * 44) : 34 + Math.floor(rng() * 30);
+    dx.fillStyle = `rgb(${v},${v + 1},${v + 6})`; dx.beginPath(); dx.arc(px + 2, py + 2, r, 0, Math.PI * 2); dx.fill();
+    bx.fillStyle = rng() > 0.5 ? "rgb(190,190,190)" : "rgb(95,95,95)"; bx.fillRect(px + 1, py + 1, r * 1.5, r * 1.5);
   }
-  dx.strokeStyle = "rgba(5,5,10,0.55)"; dx.lineWidth = 1.2;
-  for (let i = 0; i < 7; i++) { // hairline cracks, kept inside the tile
-    let px = 100 + rng() * 312, py = 100 + rng() * 312;
+  // Fine weathered hairline cracks (kept inside tile)
+  dx.strokeStyle = "rgba(8,9,14,0.48)"; dx.lineWidth = 1.1;
+  for (let i = 0; i < 6; i++) {
+    let px = 80 + rng() * 352, py = 80 + rng() * 352;
     dx.beginPath(); dx.moveTo(px, py);
-    for (let j = 0; j < 6; j++) { px += (rng() - 0.5) * 24; py += rng() * 14; dx.lineTo(px, py); }
+    for (let j = 0; j < 7; j++) { px += (rng() - 0.5) * 22; py += rng() * 13; dx.lineTo(px, py); }
     dx.stroke();
   }
   const wrap = (c, srgb) => {
