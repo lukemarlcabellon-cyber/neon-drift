@@ -6,8 +6,8 @@ import { boxFor } from "../vehicles.js";
 export const IDLE_RPM = 800;          // default idle (rpm)
 export const REDLINE = 6500;          // default redline (rpm)
 export const ALMOST_STOP = 1.5 / 3.6; // m/s threshold for P/R shift and ignition stop
-const CRANK_TIME = 1.0;               // s starter motor crank duration
-const FLARE_TIME = 0.55;              // s startup RPM flare duration
+const CRANK_TIME = 0.65;              // s starter motor crank duration
+const FLARE_TIME = 0.38;              // s startup RPM flare duration
 const CLUTCH_BITE_MIN = 0.55;         // clutch pedal threshold to start in gear
 // Gas needed to pull away from a stop, per gear. 1st/2nd: only for a quick release. 3rd/4th: slow release only.
 const PULL_GAS = [0.08, 0.08, 0.45, 0.8, Infinity, Infinity];

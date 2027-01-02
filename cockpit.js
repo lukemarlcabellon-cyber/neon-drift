@@ -794,10 +794,10 @@ export function makeCockpit(player, M, box, eye) {
       let startVib = 0;
       if (car.engineOn !== false && !car.stalled) {
         const ct = car.t || 0;
-        if ((car.cranking || 0) > 0) startVib = (Math.sin(ct * 56) * 0.6 + Math.sin(ct * 89 + 1.2) * 0.4) * 0.012 * vibScale;
+        if ((car.cranking || 0) > 0) startVib = (Math.sin(ct * 56) * 0.6 + Math.sin(ct * 89 + 1.2) * 0.4) * 0.006 * vibScale;
         else if ((car.flareTimer || 0) > 0) {
-          const f = car.flareTimer / 0.55;
-          startVib = (Math.sin((1 - f) * Math.PI * 2.5) * 0.65 + 0.5) * f * f * 0.028 * vibScale;
+          const f = Math.min(1, car.flareTimer / 0.38);
+          startVib = (Math.sin((1 - f) * Math.PI * 2.5) * 0.65 + 0.5) * f * f * 0.014 * vibScale;
         }
       }
       if (activeGlb) {

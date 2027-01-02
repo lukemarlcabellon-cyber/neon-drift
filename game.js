@@ -961,16 +961,16 @@ function updateSuspension() {
     const sc = START_VIB_SCALE[car.vehicleId] ?? 0.5;
     if ((car.cranking || 0) > 0) {
       const odd = Math.sin(clockT * 52) * 0.6 + Math.sin(clockT * 83 + 1.1) * 0.4;
-      svY = odd * 0.0045 * sc;
-      svRz = odd * 0.006 * sc;
-      svRx = Math.cos(clockT * 67) * 0.0025 * sc;
+      svY = odd * 0.0022 * sc;
+      svRz = odd * 0.0030 * sc;
+      svRx = Math.cos(clockT * 67) * 0.0012 * sc;
     } else if ((car.flareTimer || 0) > 0) {
-      const f = car.flareTimer / 0.55;
+      const f = Math.min(1, car.flareTimer / 0.38);
       const env = f * f;
       const jolt = Math.sin((1 - f) * Math.PI * 2.4) * 0.65 + 0.55;
-      svY = jolt * env * 0.011 * sc;
-      svRz = jolt * env * 0.016 * sc;
-      svRx = -env * 0.006 * sc;
+      svY = jolt * env * 0.0055 * sc;
+      svRz = jolt * env * 0.0080 * sc;
+      svRx = -env * 0.0030 * sc;
     }
   }
   sus.startY = svY; sus.startRx = svRx; sus.startRz = svRz;
