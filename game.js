@@ -1877,7 +1877,7 @@ function update(dt) {
   } else if ((car.cranking || 0) > 0) {
     syncIgnBtn();
   }
-  if ((car.jerkEvent || 0) > prevJerk + 0.1) {
+  if ((car.jerkEvent || 0) > prevJerk + 0.1 && (car.trans !== "clutch" || car.rpm < (getVehicle(car.vehicleId).idleRpm || 800))) {
     game.shake = Math.max(game.shake, Math.min(0.22, car.jerkEvent * 0.2));
     sus.pitch.v += Math.min(0.42, car.jerkEvent * 0.35);
   }
@@ -2026,7 +2026,7 @@ function updateCamera(dt) {
     const spec = getVehicle(car.vehicleId);
     const isDiesel = spec.fuel === "diesel";
     const rpmFade = Math.max(0, 1 - Math.max(0, (car.rpm || 0) - spec.idleRpm) / 900);
-    const idleVib = engLive ? (isDiesel ? 0.0011 : 0.00038) * rpmFade : 0;
+    const idleVib = engLive && car.trans !== "clutch" ? (isDiesel ? 0.0011 : 0.00038) * rpmFade : 0;
     const glbEye = cockpit.getEye();
     const ex = look.back ? 0.02 : (glbEye ? glbEye[0] : 0.38);
     const ey = (glbEye ? glbEye[1] : 1.34 + seatRise()) + view.seat / 100 + Math.sin(clockT * (isDiesel ? 54 : 68)) * idleVib;
@@ -2213,7 +2213,7 @@ function updateVisuals(dt, now) {
   // Engine sound follows RPM. Tyre squeal also plays during a launch run.
   const active = state === "playing";
   const engineLive = active && car.engineOn !== false && !car.stalled && (car.cranking || 0) <= 0;
-  sound.setEngine(car.rpm, engineLive, engineLive ? car.throttle : 0, car.vehicleId, camMode === "fp");
+  sound.setEngine(car.rpm + Math.sin(clockT * 31) * 130 * (car.lugShake || 0), engineLive, engineLive ? car.throttle : 0, car.vehicleId, camMode === "fp");
   sound.setSkid(active ? Math.max(car.slip, car.launchSlip || 0, (car.wheelSpin || 0) * 0.75) : 0);
   sound.setRoadWind(active ? car.v : 0, camMode === "fp", !car.air);
   if (active && sound._lastGear !== undefined && sound._lastGear !== car.gear) sound.shiftClunk();

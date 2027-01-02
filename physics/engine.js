@@ -76,54 +76,13 @@ export function stepEngine(car, input, spec, gearState, dt) {
     car.flareTimer = Math.max(0, car.flareTimer - dt);
   }
 
-  // Clutch stall & anti-stall
-  const engineDead = car.engineOn === false || car.stalled;
-  if (isClutchMode && !engineDead && (fwd || rev) && (car.cranking || 0) <= 0) {
-    const lowSpeed = Math.abs(car.v) < 2.2;
-    const prevClutch = car._prevClutch ?? 0;
-    const clutchDropRate = (prevClutch - car.clutch) / Math.max(dt, 1e-4);
-    const analogTarget = input.clutchAmt ?? (input.clutch ? 1 : 0);
-
-    if (inBiteZone && lowSpeed && throttle < 0.14) {
-      car.shudder = clamp01((car.shudder || 0) + dt * 4.5);
-    } else {
-      car.shudder = Math.max(0, (car.shudder || 0) - dt * 5.0);
-    }
-    if (!car.dumped && lowSpeed && throttle > 0.5 && clutchDropRate > 1.15 && engage > 0.35 && car.rpm > spec.idleRpm + 750) {
-      car.dumped = true;
-      car.jerkEvent = 0.7;
-    }
-    if (car.clutch > 0.55) car.dumped = false;
-
-    const stopped = Math.abs(car.v) < 1.2;
-    const dumping = stopped && ((clutchDropRate > 1.5 && analogTarget < 0.2 && engage > 0.65 && throttle < 0.12) ||
-      (car.clutch < 0.22 && Math.abs(car.v) < 0.6 && throttle < 0.08 && !input.up));
-    if (dumping) {
-      car.stalled = true;
-      car.shudder = 0;
-      car.ignEvent = "stall";
-    }
-  } else {
-    car.shudder = Math.max(0, (car.shudder || 0) - dt * 5.0);
-  }
-  car._prevClutch = car.clutch;
-
-  // Lugging: road speed too low for the gear. Smooth speeds per gear (km/h) and the gas each needs to pull away
-  const running = isClutchMode && car.engineOn !== false && !car.stalled && (car.cranking || 0) <= 0;
-  const n = car.gearIdx || 1, smooth = [0, 10, 25, 35, 50, 60][n - 1] / 3.6, speed = Math.abs(car.v);
-  car.labour = running && fwd && engage > 0 && speed < smooth ? engage * (1 - speed / smooth) : 0;
+  // Release detection: letting go of the pedal gives no gas support in 3rd and up
   const pedal = input.clutchAmt ?? (input.clutch ? 1 : 0);
-  const tooLittle = throttle < [0, 0.2, 0.35, 0.6, 0.75, 0.85][n - 1];
-  if (pedal > 0.6) car.pedalAt = car.t; // when the pedal was last held down
+  if (pedal > 0.6) car.pedalAt = car.t;
   if (pedal >= 0.15) car.quickOff = false;
   else if (!car.quickOff && car.t - (car.pedalAt ?? -9) < 0.8) car.quickOff = true;
-  const dumped = n >= 3 && car.quickOff && speed < smooth * 0.4; // let go instead of easing out
-  const failing = car.labour > 0 && speed < smooth * 0.7 && engage > 0.45 && (tooLittle || dumped);
-  car.lug = failing ? (car.lug || 0) + dt : 0;
-  if (car.lug > 0.35 && !car.antiStall) { car.stalled = true; car.ignEvent = "stall"; car.labour = car.lug = 0; }
-  const bite = running && (fwd || rev) && inBiteZone && speed < 3 ? 0.18 : 0;
-  const shakeTo = car.stalled ? 0 : Math.max(bite, Math.min(1, car.labour * 1.4));
-  car.lugShake = (car.lugShake || 0) + Math.max(-3 * dt, Math.min(3 * dt, shakeTo - (car.lugShake || 0)));
+  car.shudder = 0;
+  car.labour = 0;
 
   const deadNow = car.engineOn === false || car.stalled;
   const freeRev = neutral || park || !!car.air || (isClutchMode && engage < 0.18);
@@ -182,14 +141,28 @@ export function stepEngine(car, input, spec, gearState, dt) {
 
   const rising = rpmTarget > car.rpm;
   let kRpm = spec.fuel === "diesel" ? (rising ? 3.2 : freeRev ? 2.1 : 5.4) : (rising ? 3.8 : freeRev ? 2.5 : 6.5);
-  if (car.labour > 0 || (car.lugShake > 0 && inBiteZone)) { // revs sag and run rough
-    rpmTarget = Math.max(450, rpmTarget * (1 - 0.3 * car.labour) + Math.sin(car.t * 31) * 170 * car.lugShake);
-  }
   if (isClutchMode && !freeRev) kRpm = 6.5 + engage * 9.0; // tyres spin engine when clutch connects
   else if (isCvt && !freeRev) kRpm = rising ? 2.8 : 3.2;
   else if (car.auto && car.shiftBlip > 0 && !freeRev) kRpm = Math.min(kRpm, 4.2); // smooth RPM glide during auto shifts
 
-  if (deadNow) {
+  // Clutch car in gear: RPM blends from the free engine to the wheel speed as the clutch engages
+  const idle = spec.idleRpm || 800;
+  const geared = isClutchMode && !deadNow && (fwd || rev) && !hold && !car.air && (car.cranking || 0) <= 0;
+  if (geared) {
+    const i = fwd ? (car.gearIdx || 1) - 1 : 0;
+    const wheel = (Math.abs(car.v) / (spec.gearTopsKmh[i] / 3.6)) * vRed;
+    const free = idle + throttle * vSpan * 0.5;
+    const short = Math.max(0, 1 - wheel / idle); // how far the road speed is below idle
+    const support = car.quickOff && i >= 2 ? 0 : [1, 0.8, 0.5, 0.15, 0.1, 0.08][i];
+    const drive = short > 0 ? idle + short * ((free - idle) * support - idle * [0.2, 0.55, 0.8, 1, 1.1, 1.2][i]) : wheel;
+    const target = clamp(free * (1 - engage) + drive * engage, 0, vRed - 110);
+    car.labour = engage * short * (1 - support);
+    car.revRate = 0;
+    car.rpm += (target - car.rpm) * (1 - Math.exp(-dt * 9));
+    if (Math.abs(target - car.rpm) < 6) car.rpm = target;
+    car.lug = car.rpm < 500 && engage > 0.5 ? (car.lug || 0) + dt : 0;
+    if (car.lug > 0.25 && !car.antiStall) { car.stalled = true; car.ignEvent = "stall"; car.lug = 0; }
+  } else if (deadNow) {
     car.revRate = 0;
     car.rpm += (0 - car.rpm) * (1 - Math.exp(-dt * 7.5));
     if (car.rpm < 15) car.rpm = 0;
@@ -209,5 +182,9 @@ export function stepEngine(car, input, spec, gearState, dt) {
     car.revRate = 0;
     car.rpm += (rpmTarget - car.rpm) * (1 - Math.exp(-dt * kRpm));
   }
+  // Shake only while RPM is below idle: stronger the further below, gone within 0.25 s at idle
+  const deficit = geared && !car.stalled && engage > 0.05 ? clamp01((idle - 5 - car.rpm) / (idle - 450)) : 0;
+  const now = car.lugShake || 0;
+  car.lugShake = deficit > now ? Math.min(deficit, now + 6 * dt) : Math.max(deficit, now - 4 * dt);
   car.throttle = throttle;
 }
