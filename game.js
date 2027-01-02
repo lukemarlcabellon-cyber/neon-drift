@@ -1080,9 +1080,9 @@ const haloMats = [0x5ef2ff, 0xb388ff].map((color) => new THREE.MeshBasicMaterial
   color, transparent: true, opacity: 0.2, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false,
 }));
 const GFX_TIERS = {
-  low:    { id: "low",    label: "Low",    short: "LO", shadows: false, shadowSize: 0,    far: 220, cull: 175, trafficFar: 110, fog: 0.0062, spot: false, reflector: false, env: false, roadSpec: 0,    skyHalo: 0.25, stars: 0.60, lambertWorld: true,  blobTraffic: true,  highCockpit: false },
-  medium: { id: "medium", label: "Medium", short: "MD", shadows: true,  shadowSize: 1024, far: 320, cull: 235, trafficFar: 145, fog: 0.0050, spot: true,  reflector: false, env: true,  roadSpec: 0.55, skyHalo: 0.65, stars: 0.85, lambertWorld: false, blobTraffic: false, highCockpit: true  },
-  high:   { id: "high",   label: "High",   short: "HI", shadows: true,  shadowSize: 2048, far: 420, cull: 290, trafficFar: 175, fog: 0.0042, spot: true,  reflector: true,  env: true,  roadSpec: 1.00, skyHalo: 1.00, stars: 1.00, lambertWorld: false, blobTraffic: false, highCockpit: true  },
+  low:    { id: "low",    label: "Low",    short: "LO", shadows: false, shadowSize: 0,    far: 220, cull: 175, trafficFar: 110, fog: 0.0062, spot: false, reflector: false, env: false, worldEnv: false, roadSpec: 0,    skyHalo: 0.25, stars: 0.60, lambertWorld: true,  blobTraffic: true,  highCockpit: false },
+  medium: { id: "medium", label: "Medium", short: "MD", shadows: true,  shadowSize: 1024, far: 275, cull: 200, trafficFar: 120, fog: 0.0052, spot: true,  reflector: false, env: true,  worldEnv: false, roadSpec: 0.55, skyHalo: 0.65, stars: 0.85, lambertWorld: false, blobTraffic: false, highCockpit: true  },
+  high:   { id: "high",   label: "High",   short: "HI", shadows: true,  shadowSize: 2048, far: 360, cull: 250, trafficFar: 150, fog: 0.0044, spot: true,  reflector: true,  env: true,  worldEnv: true,  roadSpec: 1.00, skyHalo: 1.00, stars: 1.00, lambertWorld: false, blobTraffic: false, highCockpit: true  },
 };
 let gfxQuality = isTouch ? "low" : "medium";
 const autoScale = makeAutoScale(() => resize());
@@ -1244,12 +1244,16 @@ function applyTimeOfDay() {
 
   const near = TOD_PRESETS[nearestPresetIdx(t)];
   const activeEnv = tier.env ? (gfx.skyEnvs?.[near.id] || gfx.skyTex) : null;
-  if (scene.environment !== activeEnv) {
-    scene.environment = activeEnv;
-    for (const m of bodyMats.values()) {
-      m.envMap = activeEnv;
-      m.needsUpdate = true;
-    }
+  const worldEnv = tier.worldEnv ? activeEnv : null;
+  if (scene.environment !== worldEnv) scene.environment = worldEnv;
+  if (gfx.mats.carGlass && gfx.mats.carGlass.envMap !== activeEnv) {
+    gfx.mats.carGlass.envMap = activeEnv; gfx.mats.carGlass.needsUpdate = true;
+  }
+  for (const m of bodyMats.values()) {
+    if (m.envMap !== activeEnv) { m.envMap = activeEnv; m.needsUpdate = true; }
+  }
+  for (const m of [gfx.mats.road, mapMats?.road, gfx.mats.lot, mapMats?.lot]) {
+    if (m && m.envMap !== activeEnv) { m.envMap = activeEnv; m.needsUpdate = true; }
   }
   const paintEnvI = tier.env ? (0.85 + 0.60 * todGlow) : 0;
   const glassEnvI = tier.env ? (1.05 + 0.30 * todGlow) : 0;
@@ -1297,12 +1301,13 @@ function applyGraphics() {
   camera.far = tier.far;
   camera.updateProjectionMatrix();
   const curEnv = tier.env ? (gfx.skyEnvs?.[TOD_PRESETS[nearestPresetIdx(timeOfDay)].id] || gfx.skyTex) : null;
-  scene.environment = curEnv;
+  scene.environment = tier.worldEnv ? curEnv : null;
   scene.fog.density = tier.fog;
 
   const useRough = tier.roadSpec > 0;
   for (const rm of [gfx.mats.road, mapMats?.road]) {
     if (!rm) continue;
+    rm.envMap = curEnv;
     rm.roughnessMap = useRough ? gfx.asphalt.roughnessMap : null;
     rm.roughness = useRough ? (0.82 + (1 - tier.roadSpec) * 0.08) : 0.94;
     rm.envMapIntensity = tier.roadSpec * 1.35;
@@ -1310,6 +1315,7 @@ function applyGraphics() {
   }
   for (const lm of [gfx.mats.lot, mapMats?.lot]) {
     if (!lm) continue;
+    lm.envMap = curEnv;
     lm.roughnessMap = useRough ? gfx.asphalt.roughnessMap : null;
     lm.roughness = useRough ? (0.84 + (1 - tier.roadSpec) * 0.08) : 0.94;
     lm.envMapIntensity = tier.roadSpec * 1.25;
@@ -2366,7 +2372,7 @@ function frame(now) {
     sun.target.position.copy(p);
     shadowTick++;
     const moved = Math.abs(p.x - lastShadowX) + Math.abs(p.z - lastShadowZ) + Math.abs(p.y - lastShadowY);
-    if (Math.abs(timeOfDay - lastShadowTod) > 0.0014 || (moved > 0.35 && shadowTick % 3 === 0)) {
+    if (Math.abs(timeOfDay - lastShadowTod) > 0.0014 || (moved > 0.55 && shadowTick % 4 === 0)) {
       renderer.shadowMap.needsUpdate = true;
       lastShadowX = p.x; lastShadowZ = p.z; lastShadowY = p.y; lastShadowTod = timeOfDay;
     }
@@ -2402,7 +2408,7 @@ function frame(now) {
       cockpit.update(car, player.wheelSpin.rotation.z, dt, todGlow > 0.25);
       cockpit.render(renderer, scene, camera);
     }
-    if (tier.reflector && roadReflector.mesh.visible && shadowTick % 3 === 1) {
+    if (tier.reflector && roadReflector.mesh.visible && shadowTick % 4 === 2) {
       roadReflector.render(renderer, scene, camera, worldGroup, player);
     }
     if (picker?.open) picker.render(renderer);

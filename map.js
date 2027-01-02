@@ -1410,8 +1410,17 @@ function addCoast(g, wd, ox, oz, mats) {
 
 function addDistrictScenery(g, wd, mats) {
   const ox = -wd.w / 2, oz = -wd.d / 2;
-  const std = (color) => new THREE.MeshStandardMaterial({ color, roughness: 0.85, side: THREE.DoubleSide });
-  const basic = (color) => new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide });
+  const stdCache = new Map(), basicCache = new Map();
+  const std = (color) => {
+    let m = stdCache.get(color);
+    if (!m) { m = new THREE.MeshStandardMaterial({ color, roughness: 0.85, side: THREE.DoubleSide }); stdCache.set(color, m); }
+    return m;
+  };
+  const basic = (color) => {
+    let m = basicCache.get(color);
+    if (!m) { m = new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide }); basicCache.set(color, m); }
+    return m;
+  };
   const add = (geo, mat, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); g.add(m); return m; };
   const ribbon = (a, b, mat, x0 = WIND.x0, x1 = WIND.x1, step = 2, skipGap = false, skipView = false) => {
     const verts = [];
@@ -1550,7 +1559,7 @@ export function makeChunkStreamer(group, wd, excludeSet = new Set()) {
     chunks.get(key).add(o);
   }
   for (const cg of chunks.values()) {
-    mergeStatic(cg, excludeSet);
+    mergeStatic(cg, excludeSet, 0);
     cg.updateMatrixWorld(true);
     cg.traverse((o) => { if (o !== cg && !excludeSet.has(o)) { o.matrixAutoUpdate = false; o.updateMatrix(); } });
   }

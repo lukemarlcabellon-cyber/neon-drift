@@ -1,8 +1,8 @@
 // Phone helpers: merge static scenery, automatic resolution, tilt steering.
 import * as THREE from "./vendor/three.module.min.js";
 
-// Combine meshes that share a material inside each 40 m square: far fewer draw calls.
-export function mergeStatic(world, keep) {
+// Combine meshes that share a material inside each cell (or whole chunk when cellSize <= 0): far fewer draw calls.
+export function mergeStatic(world, keep, cellSize = 40) {
   world.updateMatrixWorld(true);
   const buckets = new Map(), c = new THREE.Vector3(), size = new THREE.Vector3();
   world.traverseVisible((o) => {
@@ -13,7 +13,9 @@ export function mergeStatic(world, keep) {
     b.getSize(size); b.getCenter(c);
     if (size.x > 30 || size.z > 30) return; // ground and long roads stay as they are
     const flags = ["isGround", "isPlinth", "castShadow", "halo"].filter((k) => o.userData[k]);
-    const key = [o.material.uuid, Math.floor(c.x / 40), Math.floor(c.z / 40), Object.keys(g.attributes).sort(), flags, o.receiveShadow, o.renderOrder].join("|");
+    const gx = cellSize > 0 ? Math.floor(c.x / cellSize) : 0;
+    const gz = cellSize > 0 ? Math.floor(c.z / cellSize) : 0;
+    const key = [o.material.uuid, gx, gz, Object.keys(g.attributes).sort(), flags, o.receiveShadow, o.renderOrder].join("|");
     if (!buckets.has(key)) buckets.set(key, []);
     buckets.get(key).push(o);
   });

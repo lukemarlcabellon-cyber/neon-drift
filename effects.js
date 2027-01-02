@@ -136,7 +136,7 @@ export function createRoadReflector() {
           if (!o.visible) continue;
           const cc = o.userData.chunkCenter;
           const dx = cc.x - _camPos.x, dz = cc.z - _camPos.z;
-          if (dx * dx + dz * dz > 135 * 135) { o.visible = false; hidden.push(o); }
+          if (dx * dx + dz * dz > 105 * 105) { o.visible = false; hidden.push(o); }
         }
       }
       if (player) {
