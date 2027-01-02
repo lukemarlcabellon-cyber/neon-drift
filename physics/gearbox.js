@@ -1,7 +1,7 @@
 // Gearbox selector, automatic/CVT/sequential/H-pattern clutch shifting, and launch control.
 // Belongs here: transmission state & ratios. Does NOT belong here: map, Three.js, or forces.
 
-import { getVehicle } from "../vehicles.js";
+import { getVehicle, boxFor } from "../vehicles.js";
 import { ALMOST_STOP } from "./engine.js";
 
 export const GEAR_TOPS_KMH = [30, 60, 90, 120, 150];
@@ -14,14 +14,15 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
 const moveToward = (v, t, step) => (v < t ? Math.min(t, v + step) : Math.max(t, v - step));
 
-const gearTops = (spec) => spec.gearTopsKmh.map((k) => k / 3.6);
+const gearTops = (spec, car) => boxFor(spec, car).tops.map((k) => k / 3.6);
+const gearCount = (car) => boxFor(getVehicle(car.vehicleId), car).tops.length;
 
 export function topFor(car, spec) {
   if (car.gear === "R") return REV_TOP;
-  const tops = gearTops(spec);
+  const tops = gearTops(spec, car);
   if (car.gear === "D") {
     const t = car.trans || (car.auto ? "auto" : "manual");
-    return t === "cvt" ? tops[5] : tops[Math.min(5, Math.max(0, car.gearIdx - 1))];
+    return t === "cvt" ? spec.cvtTopKmh / 3.6 : tops[Math.min(tops.length - 1, Math.max(0, car.gearIdx - 1))];
   }
   return 0;
 }
@@ -35,9 +36,9 @@ export function setGearboxType(car, type) {
     car.cvtRatio = Math.max(0.58, Math.min(3.4, 3.1 - (Math.abs(car.v) / (150 / 3.6)) * 2.15));
   } else if (type === "clutch") {
     if (car.gear === "P") { car.gear = "N"; car.gearIdx = 1; }
-    else if (car.gear === "D") car.gearIdx = Math.min(6, Math.max(1, car.gearIdx));
+    else if (car.gear === "D") car.gearIdx = Math.min(gearCount(car), Math.max(1, car.gearIdx));
   } else if (car.gear === "D") {
-    car.gearIdx = Math.min(6, Math.max(1, car.gearIdx));
+    car.gearIdx = Math.min(gearCount(car), Math.max(1, car.gearIdx));
   }
   if (type !== "clutch") car.stalled = false;
   return true;
@@ -65,9 +66,9 @@ export function selectHPattern(car, slot, clutchPressed) {
     return { ok: true, ground: noClutch };
   }
   const n = Number(slot);
-  if (n >= 1 && n <= 6) {
+  if (n >= 1 && n <= gearCount(car)) {
     const spec = getVehicle(car.vehicleId);
-    const tops = gearTops(spec);
+    const tops = gearTops(spec, car);
     const maxForGear = tops[n - 1];
     if (noClutch) { car.grindEvent = 0.45; car.grindTrigger = true; car.jerkEvent = 0.35; }
     if (isClutchMode && car.gear === "D" && n < car.gearIdx && Math.abs(car.v) > maxForGear * 1.04) {
@@ -98,7 +99,7 @@ export function setGear(car, g) {
   if ((g === "P" || g === "R") && Math.abs(car.v) > ALMOST_STOP) return false;
   if (g === "M") {
     if (car.baseTrans === "clutch") return false;
-    const keepIdx = car.gear === "D" ? Math.max(1, Math.min(6, car.gearIdx)) : 1;
+    const keepIdx = car.gear === "D" ? Math.max(1, Math.min(gearCount(car), car.gearIdx)) : 1;
     car.gear = "D";
     car.trans = "manual";
     car.auto = false;
@@ -107,7 +108,7 @@ export function setGear(car, g) {
     return true;
   }
   if (g === "D") {
-    const keepIdx = car.gear === "D" ? Math.max(1, Math.min(6, car.gearIdx)) : 1;
+    const keepIdx = car.gear === "D" ? Math.max(1, Math.min(gearCount(car), car.gearIdx)) : 1;
     car.gear = "D";
     car.trans = car.baseTrans;
     car.auto = car.trans === "auto";
@@ -133,7 +134,7 @@ export function shiftUp(car, clutchPressed = false) {
     if (car.gear === "R") { car.gear = "N"; car.gearIdx = 1; return true; } // shifting to N never grinds
     if (noClutch) { car.grindEvent = 0.45; car.grindTrigger = true; car.jerkEvent = 0.35; }
     if (car.gear === "N") { car.gear = "D"; car.gearIdx = 1; return true; }
-    if (car.gear === "D" && car.gearIdx < 6) {
+    if (car.gear === "D" && car.gearIdx < gearCount(car)) {
       car.gearIdx += 1;
       car.shiftCooldown = 0.16;
       car.shiftBlip = 0.18;
@@ -141,8 +142,8 @@ export function shiftUp(car, clutchPressed = false) {
     }
     return false;
   }
-  if (car.trans !== "manual" || car.gear !== "D" || car.gearIdx >= 6) return false;
-  const tops = gearTops(getVehicle(car.vehicleId));
+  if (car.trans !== "manual" || car.gear !== "D" || car.gearIdx >= gearCount(car)) return false;
+  const tops = gearTops(getVehicle(car.vehicleId), car);
   if (Math.abs(car.v) / tops[car.gearIdx - 1] < 0.2) return false;
   car.gearIdx += 1;
   car.shiftCooldown = 0.2;
@@ -162,7 +163,7 @@ export function shiftDown(car, clutchPressed = false) {
     return false;
   }
   if (car.trans !== "manual" || car.gear !== "D" || car.gearIdx <= 1) return false;
-  const tops = gearTops(getVehicle(car.vehicleId));
+  const tops = gearTops(getVehicle(car.vehicleId), car);
   if (Math.abs(car.v) > tops[car.gearIdx - 2] * 1.02) return false;
   car.gearIdx -= 1;
   car.shiftCooldown = 0.2;
@@ -171,7 +172,7 @@ export function shiftDown(car, clutchPressed = false) {
 }
 
 export function stepGearbox(car, input, spec, dt) {
-  const tops = gearTops(spec);
+  const tops = gearTops(spec, car);
   const fwd = car.gear === "D", rev = car.gear === "R", neutral = car.gear === "N", park = car.gear === "P";
   const isCvt = car.trans === "cvt";
   const isClutchMode = car.trans === "clutch";
@@ -233,6 +234,7 @@ export function stepGearbox(car, input, spec, dt) {
   car._prevRawThr = rawThr;
 
   const maxGear = tops.length;
+  if (car.gearIdx > maxGear) car.gearIdx = maxGear;
   if (fwd && !isCvt && !isClutchMode && car.shiftCooldown <= 0) {
     const v = Math.abs(car.v);
     const i = car.gearIdx;
@@ -262,7 +264,7 @@ export function stepGearbox(car, input, spec, dt) {
 
   if (fwd && isCvt) {
     const v = Math.abs(car.v);
-    car.gearIdx = clamp(Math.floor(v / (30 / 3.6)) + 1, 1, 6);
+    car.gearIdx = clamp(Math.floor(v / (30 / 3.6)) + 1, 1, tops.length);
     car.shiftBlip = 0;
     const speed01 = clamp01(v / (150 / 3.6));
     const hillBias = clamp((car.grade || 0) * 6, -0.35, 0.7);

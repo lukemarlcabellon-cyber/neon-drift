@@ -23,7 +23,7 @@ import {
   createMapMaterials, makeRoamWorld, CHALLENGES,
   buildMapScene, makeChunkStreamer, drawMinimap, createMapApi, feelAt, roughAt,
 } from "./map.js";
-import { VEHICLE_ORDER, getVehicle } from "./vehicles.js";
+import { VEHICLE_ORDER, getVehicle, getBox } from "./vehicles.js";
 
 let mapApi = null;
 const poseGround = { y: 0, pitch: 0, roll: 0, ready: false };
@@ -375,7 +375,9 @@ function syncManualShifter() {
     hsStallPill.textContent = car.stalled ? "STALLED · PRESS I" : "ENGINE OFF · PRESS I";
   }
   const slot = car.gear === "D" ? String(car.gearIdx) : car.gear === "R" ? "R" : "N";
+  const speeds = getBox(getVehicle(car.vehicleId), true).tops.length;
   for (const b of hsBtns) {
+    if (b.dataset.slot === "6") b.style.visibility = speeds < 6 ? "hidden" : "";
     const isAct = b.dataset.slot === slot;
     b.classList.toggle("active", isAct);
     b.setAttribute("aria-checked", isAct ? "true" : "false");

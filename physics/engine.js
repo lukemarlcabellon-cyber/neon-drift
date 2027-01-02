@@ -1,6 +1,8 @@
 // Engine ignition, torque curve, RPM response, and clutch-stall logic.
 // Belongs here: engine state & RPM math. Does NOT belong here: map, Three.js, or wheel forces.
 
+import { boxFor } from "../vehicles.js";
+
 export const IDLE_RPM = 800;          // default idle (rpm)
 export const REDLINE = 6500;          // default redline (rpm)
 export const ALMOST_STOP = 1.5 / 3.6; // m/s threshold for P/R shift and ignition stop
@@ -101,7 +103,7 @@ export function stepEngine(car, input, spec, gearState, dt) {
     rpmTarget = vIdle + throttle * vSpan;
   } else if (isCvt) {
     const v = Math.abs(car.v);
-    const vMax = spec.gearTopsKmh[5] / 3.6;
+    const vMax = spec.cvtTopKmh / 3.6;
     const speed01 = clamp01((v - 1.75) / Math.max(1, vMax - 1.75));
     const hillAdd = Math.max(0, (car.grade || 0)) * vSpan * 0.7;
     if (throttle > 0.05) {
@@ -154,7 +156,7 @@ export function stepEngine(car, input, spec, gearState, dt) {
   const limit = spec.limiterRpm || vRed;
   if (geared) {
     const i = fwd ? (car.gearIdx || 1) - 1 : 0;
-    const wheel = (Math.abs(car.v) / (spec.gearTopsKmh[i] / 3.6)) * vRed;
+    const wheel = (Math.abs(car.v) / (boxFor(spec, car).tops[i] / 3.6)) * vRed;
     const free = idle + throttle * vSpan * 0.5;
     const short = Math.max(0, 1 - wheel / idle); // how far the road speed is below idle
     const support = car.quickOff && i >= 2 ? 0 : [1, 0.8, 0.5, 0.15, 0.1, 0.08][i];

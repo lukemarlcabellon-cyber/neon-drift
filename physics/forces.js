@@ -24,7 +24,7 @@ export function stepForces(car, input, spec, gearState, surface, dt) {
   const mass = spec.weightKg;
   const vIdle = spec.idleRpm;
   const vSpan = spec.redline - vIdle;
-  // Manual gears run past the redline up to the limiter (gearTopsKmh is the speed at redline)
+  // Manual gears run past the redline up to the limiter (each gear top is its speed at redline)
   const reach = isClutchMode && fwd ? (spec.limiterRpm || spec.redline) / spec.redline : 1;
 
   // Grade along heading: positive = uphill

@@ -42,6 +42,18 @@ Plain static Three.js (r160) 3D car parking and free-roam driving simulator for 
 
 ---
 
+### Gearing (real ratios, `manualBox` / `autoBox` in `vehicles.js`)
+Gear top speed = `redline / (ratio * final) * tyreM * 60 / 1000`; pull per gear stays `torqueMult` (game tuning). This replaces the Gear Tops column above (`gearTopsKmh`). Clutch mode uses `manualBox`, `D`/`M` use `autoBox`. CVT and reverse are unchanged.
+
+| Car | Manual | Final | Auto | Final | Source status |
+|---|---|---|---|---|---|
+| Civic EG6 | 3.230 2.105 1.458 1.107 0.848 | 4.400 | 2.600 1.516 1.078 0.772 | 4.333 | published references |
+| Vios 1.5 (2007) | 3.545 1.904 1.310 0.969 0.815 | 3.722 | 2.847 1.552 1.000 0.700 | 4.237 | auto sourced; manual final unconfirmed |
+| Innova 2.8 | 4.313 2.330 1.436 1.000 0.838 | 3.583 | 3.600 2.090 1.488 1.000 0.687 0.580 | 3.909 | unconfirmed |
+| Hilux 2.8 | 4.784 2.423 1.443 1.000 0.777 0.643 | 3.583 | 3.600 2.090 1.488 1.000 0.687 0.580 | 3.909 | Toyota UK spec sheet |
+
+---
+
 ## 3. Physics Equations (`physics/`)
 - **Surface contract**: `mapApi.surfaceAt(x, z, currentHeight)` returns `{ y, slopeX, slopeZ, canJump }`.
   - Slope along heading: `grade = slopeX * sin(h) + slopeZ * cos(h)`.

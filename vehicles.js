@@ -24,8 +24,12 @@ export const VEHICLES = {
     driveForceN: 8480,    // N (8.0 m/s^2 * 1060 kg)
     reverseForceN: 4452,  // N (4.2 m/s^2 * 1060 kg)
     brakeForceN: 10800,   // N (~10.2 m/s^2 sport hatch)
-    gearTopsKmh: [42, 74, 108, 142, 175, 205],
-    torqueMult: [1.0, 0.76, 0.58, 0.47, 0.4, 0.34],
+    // EG6 SiR: 5MT Y21/S4C, 4AT. 195/55R15
+    tyreM: 1.871,      // rolling circumference (m)
+    manualBox: { ratios: [3.230, 2.105, 1.458, 1.107, 0.848], final: 4.400 },
+    autoBox: { ratios: [2.600, 1.516, 1.078, 0.772], final: 4.333 },
+    cvtTopKmh: 205,
+    torqueMult: [1.0, 0.76, 0.58, 0.47, 0.4, 0.34], // pull per gear (game tuning, not a ratio)
     gripScale: 1.04,
     sus: { k: 135, damp: 9.8, pitchMul: 0.0046, rollMul: 0.0048, rideH: 0 },
     bodyScale: [1, 1, 1],
@@ -79,8 +83,12 @@ export const VEHICLES = {
     driveForceN: 5930,    // N (5.44 m/s^2 * 1090 kg)
     reverseForceN: 3113,  // N
     brakeForceN: 9600,    // N (~8.8 m/s^2 compact sedan)
-    gearTopsKmh: [34, 62, 92, 120, 148, 172],
-    torqueMult: [1.02, 0.78, 0.6, 0.48, 0.41, 0.34],
+    // 2007 Vios 1.5: 4AT U340E sourced; 5MT C50 gears from forum data, its final drive unconfirmed. 185/60R15
+    tyreM: 1.894,      // rolling circumference (m)
+    manualBox: { ratios: [3.545, 1.904, 1.310, 0.969, 0.815], final: 3.722 },
+    autoBox: { ratios: [2.847, 1.552, 1.000, 0.700], final: 4.237 },
+    cvtTopKmh: 172,
+    torqueMult: [1.02, 0.78, 0.6, 0.48, 0.41, 0.34], // pull per gear (game tuning, not a ratio)
     gripScale: 0.96,
     sus: { k: 105, damp: 8.4, pitchMul: 0.006, rollMul: 0.0064, rideH: 0.02 },
     bodyScale: [1, 1.01, 1.04],
@@ -133,8 +141,12 @@ export const VEHICLES = {
     driveForceN: 9984,    // N (6.24 m/s^2 * 1600 kg)
     reverseForceN: 5242,  // N
     brakeForceN: 12640,   // N (~7.9 m/s^2 heavy MPV)
-    gearTopsKmh: [30, 56, 84, 114, 142, 168],
-    torqueMult: [1.1, 0.82, 0.62, 0.5, 0.43, 0.36],
+    // UNCONFIRMED for Innova: 5MT from Toyota R-series data, 6AT copied from Hilux. 205/65R16
+    tyreM: 2.114,      // rolling circumference (m)
+    manualBox: { ratios: [4.313, 2.330, 1.436, 1.000, 0.838], final: 3.583 },
+    autoBox: { ratios: [3.600, 2.090, 1.488, 1.000, 0.687, 0.580], final: 3.909 },
+    cvtTopKmh: 168,
+    torqueMult: [1.1, 0.82, 0.62, 0.5, 0.43, 0.36], // pull per gear (game tuning, not a ratio)
     gripScale: 0.88,
     sus: { k: 76, damp: 6.1, pitchMul: 0.008, rollMul: 0.0088, rideH: 0.09 },
     bodyScale: [1.04, 1.18, 1.08],
@@ -190,8 +202,12 @@ export const VEHICLES = {
     driveForceN: 13072,   // N (6.08 m/s^2 * 2150 kg)
     reverseForceN: 6863,  // N
     brakeForceN: 15910,   // N (~7.4 m/s^2 heavy pickup)
-    gearTopsKmh: [30, 58, 88, 120, 150, 175],
-    torqueMult: [1.18, 0.86, 0.65, 0.52, 0.45, 0.37],
+    // 2.8 1GD: Toyota UK spec sheet, 6MT / 6AT. 265/65R17
+    tyreM: 2.439,      // rolling circumference (m)
+    manualBox: { ratios: [4.784, 2.423, 1.443, 1.000, 0.777, 0.643], final: 3.583 },
+    autoBox: { ratios: [3.600, 2.090, 1.488, 1.000, 0.687, 0.580], final: 3.909 },
+    cvtTopKmh: 175,
+    torqueMult: [1.18, 0.86, 0.65, 0.52, 0.45, 0.37], // pull per gear (game tuning, not a ratio)
     gripScale: 0.84,
     sus: { k: 66, damp: 5.4, pitchMul: 0.0094, rollMul: 0.0104, rideH: 0.14 },
     bodyScale: [1.06, 1.24, 1.14],
@@ -230,4 +246,20 @@ export const VEHICLES = {
 };
 
 export const VEHICLE_ORDER = ["civic", "vios", "innova", "hilux"];
+// The clutch (H-pattern) car uses the manual box; D and M use the automatic box.
+const boxes = new Map();
+export function getBox(spec, manual) {
+  const key = spec.id + (manual ? ":m" : ":a");
+  let box = boxes.get(key);
+  if (!box) {
+    const { ratios, final } = manual ? spec.manualBox : spec.autoBox;
+    box = {
+      // road speed at redline in each gear
+      tops: ratios.map((r) => (spec.redline / (r * final)) * spec.tyreM * 60 / 1000),
+    };
+    boxes.set(key, box);
+  }
+  return box;
+}
+export const boxFor = (spec, car) => getBox(spec, car.trans === "clutch");
 export const getVehicle = (id) => VEHICLES[id] || VEHICLES.civic;
