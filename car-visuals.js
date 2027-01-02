@@ -91,7 +91,7 @@ export function prepare(src, cfg) {
   const WHEEL_NAMES = ["FL", "FR", "RL", "RR"];
   const wheelNodes = {};
   const paintSet = new Set(cfg.paints || []);
-  const paintMats = [], headMats = [], tailMats = [];
+  const paintMats = [], paintPairs = [], headMats = [], tailMats = [];
   const clonedByUuid = new Map(), maskedUuids = new Set();
 
   src.updateMatrixWorld(true);
@@ -117,7 +117,13 @@ export function prepare(src, cfg) {
       maskedUuids.add(m.uuid);
       m.metalness = 0.36; m.roughness = 0.24;
       maskPaintTexture(m);
-      paintMats.push(m);
+      const phys = new THREE.MeshPhysicalMaterial({
+        name: m.name, color: m.color, map: m.map,
+        metalness: 0.26, roughness: 0.34,
+        clearcoat: 1.0, clearcoatRoughness: 0.05, reflectivity: 0.9, side: m.side,
+      });
+      paintMats.push(m, phys);
+      paintPairs.push({ std: m, phys });
     }
     o.castShadow = !m.transparent;
   });
@@ -148,9 +154,20 @@ export function prepare(src, cfg) {
   src.traverse((o) => { if (o.isMesh) { o.matrixAutoUpdate = false; o.updateMatrix(); } });
   body.updateMatrixWorld(true);
 
+  const setClearcoat = (on) => {
+    body.traverse((o) => {
+      if (!o.isMesh) return;
+      for (const pair of paintPairs) {
+        if (o.material === pair.std || o.material === pair.phys) {
+          o.material = on ? pair.phys : pair.std;
+          break;
+        }
+      }
+    });
+  };
   return {
     root, body, wheels, parts: list,
-    paint: paintMats[0] || null, paints: paintMats, headMats, tailMats,
+    paint: paintMats[0] || null, paints: paintMats, headMats, tailMats, setClearcoat,
     hl: cfg.length / 2, hw: cfg.halfWidth,
   };
 }

@@ -451,6 +451,18 @@ sun.position.set(40, 70, 25);
 scene.add(sun);
 
 const gfx = createGfxAssets();
+if (gfx.skyEnvs) {
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  pmrem.compileEquirectangularShader();
+  for (const key of Object.keys(gfx.skyEnvs)) {
+    const raw = gfx.skyEnvs[key];
+    const rt = pmrem.fromEquirectangular(raw);
+    gfx.skyEnvs[key] = rt.texture;
+    raw.dispose();
+  }
+  gfx.skyTex = gfx.skyEnvs.night;
+  pmrem.dispose();
+}
 const skyDome = createSkyDome();
 scene.add(skyDome.mesh);
 const mapMats = createMapMaterials();
@@ -1293,6 +1305,7 @@ function applyGraphics() {
     m.envMapIntensity = tier.env ? 1.45 : 0;
     m.needsUpdate = true;
   }
+  glb?.setClearcoat?.(tier.env);
   roadReflector.mesh.visible = tier.reflector;
   drivingFx.setHighGfx(tier.highCockpit);
   cockpit.setHighGfx(tier.highCockpit);
@@ -2877,6 +2890,7 @@ function useModel(id) {
     if (glbId !== id || glb) return;
     glb = m; loadBox.hidden = true;
     sprung.add(m.body); player.group.add(m.wheels);
+    m.setClearcoat?.(curTier().env);
     paintCar(); picker?.refresh();
   }).catch((err) => {
     console.warn(err);
