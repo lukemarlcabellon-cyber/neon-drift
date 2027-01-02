@@ -1415,6 +1415,8 @@ function updateTraffic(dt) {
 }
 
 const mapEl = byId("minimap"), mapCtx = mapEl.getContext("2d");
+const _cullDir = new THREE.Vector3();
+const _cullOpts = { camFx: 0, camFz: 1, useCone: false };
 function updateMap(dt) {
   mapAcc += dt;
   if (mapAcc < 0.1 || !world) return;
@@ -1422,7 +1424,16 @@ function updateMap(dt) {
   const roam = mode === "roam" && state === "playing";
   mapEl.classList.toggle("hidden", !roam);
   if (roam) drawMinimap(mapCtx, world, car);
-  if (cull) cull(player.group.position, state === "menu" ? 1e4 : curTier().cull);
+  if (cull) {
+    _cullOpts.useCone = state === "playing" && camMode !== "fp";
+    if (_cullOpts.useCone) {
+      camera.getWorldDirection(_cullDir);
+      const len = Math.hypot(_cullDir.x, _cullDir.z) || 1;
+      _cullOpts.camFx = _cullDir.x / len;
+      _cullOpts.camFz = _cullDir.z / len;
+    }
+    cull(player.group.position, state === "menu" ? 1e4 : curTier().cull, _cullOpts);
+  }
 }
 
 function loadWorld(wd) {

@@ -1555,11 +1555,24 @@ export function makeChunkStreamer(group, wd, excludeSet = new Set()) {
     cg.traverse((o) => { if (o !== cg && !excludeSet.has(o)) { o.matrixAutoUpdate = false; o.updateMatrix(); } });
   }
   const list = [...chunks.values()];
-  return (p, far) => {
-    const pad = CHUNK * 0.72, limit2 = (far + pad) * (far + pad);
+  const pad = CHUNK * 0.72, halfW = wd ? wd.w * 0.5 : 0, halfD = wd ? wd.d * 0.5 : 0;
+  const roam = wd && wd.kind === "roam";
+  return (p, far, opts) => {
+    let effFar = far;
+    if (roam && far < 1000) {
+      const mx = p.x + halfW, mz = p.z + halfD;
+      if (mx > 1140 && mx < 1300 && Math.abs(mz - 480) < 10) effFar = Math.min(effFar, 155);
+      else if (inGarage(mx, mz) && p.y < 2 * G.h - 0.5) effFar = Math.min(effFar, 165);
+    }
+    const limit2 = (effFar + pad) * (effFar + pad);
+    const useCone = !!(opts && opts.useCone);
+    const fx = useCone ? opts.camFx : 0, fz = useCone ? opts.camFz : 0;
+    const coneBack = -(pad + 28);
     for (const cg of list) {
       const c = cg.userData.chunkCenter, dx = c.x - p.x, dz = c.z - p.z;
-      const vis = dx * dx + dz * dz < limit2;
+      const d2 = dx * dx + dz * dz;
+      let vis = d2 < limit2;
+      if (vis && useCone && d2 > 130 * 130 && dx * fx + dz * fz < coneBack) vis = false;
       if (cg.visible !== vis) cg.visible = vis;
     }
   };
