@@ -45,7 +45,7 @@ export function stepForces(car, input, spec, gearState, surface, dt) {
   }
   if (car.shiftBlip > 0 && !car.launchRun && !isCvt) driveForce *= 0.6;
 
-  let a = driveForce / mass;
+  let a = (driveForce * (1 - 0.65 * (car.labour || 0))) / mass; // a labouring engine pulls weakly
   const maxBrakeDec = spec.brakeForceN / mass;
   const brakeDec = brake ? maxBrakeDec * car.brakeAmt : 0;
 

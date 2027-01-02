@@ -945,6 +945,9 @@ function updateSuspension() {
   sus.bumpLift += (targetBL - sus.bumpLift) * (1 - Math.exp(-dt * (0.8 + 7.2 * follow)));
   sprung.rotation.set(lim(sus.pitch.x) + sus.bumpPitch, 0, lim(sus.roll.x) + sus.bumpRoll);
   sprung.position.y = vs.rideH + Math.max(-0.14, Math.min(0.45, sus.heave.x + sus.bumpLift));
+  const lug = car.lugShake || 0; // engine lugging rocks the body
+  sprung.position.y += Math.sin(clockT * 55) * 0.012 * lug;
+  sprung.rotation.z += Math.sin(clockT * 47) * 0.01 * lug;
   // Wheels hang down in the air and bounce with spring-damper rebound over rough ground.
   droop += ((car.air ? 0.1 : 0) - droop) * (1 - Math.exp(-dt * (car.air ? 7 : 25)));
   wheelRest.forEach((y, w) => {
@@ -2006,7 +2009,8 @@ function updateCamera(dt) {
   const h = renderPose.h;
   const fx = Math.sin(h), fz = Math.cos(h);
   // Brief shake strictly from impacts, landings, stalls or bad shifts (never continuous RPM buzz at speed)
-  const imp = game.shake > 0.002 ? game.shake * 0.22 : 0;
+  const jolt = game.shake + (car.lugShake || 0) * 0.3;
+  const imp = jolt > 0.002 ? jolt * 0.22 : 0;
   const sx = Math.sin(clockT * 83) * imp, sy = Math.cos(clockT * 97) * imp * 0.7;
 
   if (camMode === "fp") {

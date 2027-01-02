@@ -14,7 +14,7 @@ const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
 export function canStartEngine(car, clutchPressed = false) {
   if (car.gear === "P" || car.gear === "N") return true;
   if (car.baseTrans === "clutch" || car.trans === "clutch") {
-    return !!clutchPressed || (car.clutch || 0) >= CLUTCH_BITE_MIN;
+    return car.gear === "N" || !!clutchPressed || (car.clutch || 0) >= CLUTCH_BITE_MIN;
   }
   return false;
 }
@@ -108,6 +108,23 @@ export function stepEngine(car, input, spec, gearState, dt) {
   }
   car._prevClutch = car.clutch;
 
+  // Lugging: road speed too low for the gear. Smooth speeds per gear (km/h) and the gas each needs to pull away
+  const running = isClutchMode && car.engineOn !== false && !car.stalled && (car.cranking || 0) <= 0;
+  const n = car.gearIdx || 1, smooth = [0, 10, 25, 35, 50, 60][n - 1] / 3.6, speed = Math.abs(car.v);
+  car.labour = running && fwd && engage > 0 && speed < smooth ? engage * (1 - speed / smooth) : 0;
+  const pedal = input.clutchAmt ?? (input.clutch ? 1 : 0);
+  const tooLittle = throttle < [0, 0.2, 0.35, 0.6, 0.75, 0.85][n - 1];
+  if (pedal > 0.6) car.pedalAt = car.t; // when the pedal was last held down
+  if (pedal >= 0.15) car.quickOff = false;
+  else if (!car.quickOff && car.t - (car.pedalAt ?? -9) < 0.8) car.quickOff = true;
+  const dumped = n >= 3 && car.quickOff && speed < smooth * 0.4; // let go instead of easing out
+  const failing = car.labour > 0 && speed < smooth * 0.7 && engage > 0.45 && (tooLittle || dumped);
+  car.lug = failing ? (car.lug || 0) + dt : 0;
+  if (car.lug > 0.35 && !car.antiStall) { car.stalled = true; car.ignEvent = "stall"; car.labour = car.lug = 0; }
+  const bite = running && (fwd || rev) && inBiteZone && speed < 3 ? 0.18 : 0;
+  const shakeTo = car.stalled ? 0 : Math.max(bite, Math.min(1, car.labour * 1.4));
+  car.lugShake = (car.lugShake || 0) + Math.max(-3 * dt, Math.min(3 * dt, shakeTo - (car.lugShake || 0)));
+
   const deadNow = car.engineOn === false || car.stalled;
   const freeRev = neutral || park || !!car.air || (isClutchMode && engage < 0.18);
   let rpmTarget = vIdle;
@@ -165,6 +182,9 @@ export function stepEngine(car, input, spec, gearState, dt) {
 
   const rising = rpmTarget > car.rpm;
   let kRpm = spec.fuel === "diesel" ? (rising ? 3.2 : freeRev ? 2.1 : 5.4) : (rising ? 3.8 : freeRev ? 2.5 : 6.5);
+  if (car.labour > 0 || (car.lugShake > 0 && inBiteZone)) { // revs sag and run rough
+    rpmTarget = Math.max(450, rpmTarget * (1 - 0.3 * car.labour) + Math.sin(car.t * 31) * 170 * car.lugShake);
+  }
   if (isClutchMode && !freeRev) kRpm = 6.5 + engage * 9.0; // tyres spin engine when clutch connects
   else if (isCvt && !freeRev) kRpm = rising ? 2.8 : 3.2;
   else if (car.auto && car.shiftBlip > 0 && !freeRev) kRpm = Math.min(kRpm, 4.2); // smooth RPM glide during auto shifts

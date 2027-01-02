@@ -180,7 +180,7 @@ export function stepGearbox(car, input, spec, dt) {
 
   const prevClutch = car.clutch || 0;
   const analogTarget = isClutchMode ? (input.clutchAmt != null ? clamp01(input.clutchAmt) : (input.clutch ? 1 : 0)) : 0;
-  car.clutch = moveToward(prevClutch, analogTarget, (analogTarget > prevClutch ? 10 : 2.1) * dt);
+  car.clutch = moveToward(prevClutch, analogTarget, (analogTarget > prevClutch ? 10 : isClutchMode ? 0.9 : 2.1) * dt);
   const engage = isClutchMode ? clamp01((0.65 - car.clutch) / (0.65 - 0.35)) : 1;
   const inBiteZone = isClutchMode && car.clutch >= 0.35 && car.clutch <= 0.65;
 
