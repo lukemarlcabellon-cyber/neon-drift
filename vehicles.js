@@ -17,7 +17,8 @@ export const VEHICLES = {
     hp: 168,
     torqueNm: 157,
     idleRpm: 800,         // rpm
-    redline: 8000,        // rpm
+    redline: 8200,        // rpm
+    limiterRpm: 8400,     // fuel cut
     dialMax: 9000,        // rpm
     launchRpm: 4800,      // rpm
     driveForceN: 8480,    // N (8.0 m/s^2 * 1060 kg)
@@ -72,6 +73,7 @@ export const VEHICLES = {
     torqueNm: 140,
     idleRpm: 750,
     redline: 6200,
+    limiterRpm: 6400,     // fuel cut
     dialMax: 8000,
     launchRpm: 3200,
     driveForceN: 5930,    // N (5.44 m/s^2 * 1090 kg)
@@ -125,6 +127,7 @@ export const VEHICLES = {
     torqueNm: 360,
     idleRpm: 750,
     redline: 4400,
+    limiterRpm: 4600,     // fuel cut
     dialMax: 6000,
     launchRpm: 2300,
     driveForceN: 9984,    // N (6.24 m/s^2 * 1600 kg)
@@ -180,7 +183,8 @@ export const VEHICLES = {
     hp: 204,
     torqueNm: 500,
     idleRpm: 700,
-    redline: 4200,
+    redline: 4400,
+    limiterRpm: 4600,     // fuel cut
     dialMax: 6000,
     launchRpm: 2200,
     driveForceN: 13072,   // N (6.08 m/s^2 * 2150 kg)

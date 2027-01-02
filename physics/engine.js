@@ -147,7 +147,8 @@ export function stepEngine(car, input, spec, gearState, dt) {
 
   // Clutch car in gear: RPM blends from the free engine to the wheel speed as the clutch engages
   const idle = spec.idleRpm || 800;
-  const geared = isClutchMode && !deadNow && (fwd || rev) && !hold && !car.air && (car.cranking || 0) <= 0;
+  const geared = isClutchMode && !deadNow && (fwd || rev) && !hold && !car.air && (car.cranking || 0) <= 0 && engage > 0.02; // clutch fully down: engine runs free
+  const limit = spec.limiterRpm || vRed;
   if (geared) {
     const i = fwd ? (car.gearIdx || 1) - 1 : 0;
     const wheel = (Math.abs(car.v) / (spec.gearTopsKmh[i] / 3.6)) * vRed;
@@ -155,11 +156,12 @@ export function stepEngine(car, input, spec, gearState, dt) {
     const short = Math.max(0, 1 - wheel / idle); // how far the road speed is below idle
     const support = car.quickOff && i >= 2 ? 0 : [1, 0.8, 0.5, 0.15, 0.1, 0.08][i];
     const drive = short > 0 ? idle + short * ((free - idle) * support - idle * [0.2, 0.55, 0.8, 1, 1.1, 1.2][i]) : wheel;
-    const target = clamp(free * (1 - engage) + drive * engage, 0, vRed - 110);
+    let target = clamp(free * (1 - engage) + drive * engage, 0, limit);
+    if (throttle > 0 && target >= limit - 40) target = Math.sin(car.t * 55) > 0 ? limit : limit - 300; // limiter bounce
     car.labour = engage * short * (1 - support);
     car.revRate = 0;
     car.rpm += (target - car.rpm) * (1 - Math.exp(-dt * 9));
-    if (Math.abs(target - car.rpm) < 6) car.rpm = target;
+    if (Math.abs(target - car.rpm) < 6 || target === limit) car.rpm = target;
     car.lug = car.rpm < 500 && engage > 0.5 ? (car.lug || 0) + dt : 0;
     if (car.lug > 0.25 && !car.antiStall) { car.stalled = true; car.ignEvent = "stall"; car.lug = 0; }
   } else if (deadNow) {
@@ -177,7 +179,8 @@ export function stepEngine(car, input, spec, gearState, dt) {
     else want = (vIdle - car.rpm) * 7;
     car.revRate += (want - car.revRate) * (1 - Math.exp(-dt * 14));
     car.rpm = Math.max(vIdle - 80, car.rpm + car.revRate * dt);
-    if (throttle > 0 && car.rpm > vRed - 40) { car.rpm = vRed - 260; car.revRate = 0; }
+    const cut = isClutchMode ? limit : vRed - 40;
+    if (throttle > 0 && car.rpm > cut) { car.rpm = cut - (isClutchMode ? 300 : 220); car.revRate = 0; }
   } else {
     car.revRate = 0;
     car.rpm += (rpmTarget - car.rpm) * (1 - Math.exp(-dt * kRpm));

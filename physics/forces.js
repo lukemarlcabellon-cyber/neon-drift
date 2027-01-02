@@ -24,6 +24,8 @@ export function stepForces(car, input, spec, gearState, surface, dt) {
   const mass = spec.weightKg;
   const vIdle = spec.idleRpm;
   const vSpan = spec.redline - vIdle;
+  // Manual gears run past the redline up to the limiter (gearTopsKmh is the speed at redline)
+  const reach = isClutchMode && fwd ? (spec.limiterRpm || spec.redline) / spec.redline : 1;
 
   // Grade along heading: positive = uphill
   car.grade = surface.slopeX * Math.sin(car.h) + surface.slopeZ * Math.cos(car.h);
@@ -31,11 +33,11 @@ export function stepForces(car, input, spec, gearState, surface, dt) {
   // Longitudinal drive force F (N) -> acceleration a = F / weightKg
   car.loose = !!surface.loose;
   let driveForce = 0;
-  if (!engineDead && throttle > 0 && top > 0 && ratio < 0.999 && !hold && engage > 0.02) {
+  if (!engineDead && throttle > 0 && top > 0 && ratio < reach - 0.001 && !hold && engage > 0.02) {
     const baseForce = fwd ? spec.driveForceN : spec.reverseForceN;
     const boost = car.launchRun ? 1.15 : 1;
     const thrCurve = Math.min(1, 0.06 + 0.94 * Math.pow(throttle, 1.05));
-    driveForce = (fwd ? 1 : -1) * thrCurve * baseForce * boost * engage * torqueCurve(car.rpm, spec) * (1 - 0.5 * ratio * ratio * ratio);
+    driveForce = (fwd ? 1 : -1) * thrCurve * baseForce * boost * engage * torqueCurve(car.rpm, spec) * (1 - 0.5 * Math.pow(ratio / reach, 3));
     if (fwd && isCvt) {
       driveForce *= clamp(0.32 + ((car.cvtRatio || 2.6) - 0.58) * 0.15, 0.34, 0.68) * (1 - 0.35 * ratio);
     } else if (fwd) {
@@ -74,13 +76,18 @@ export function stepForces(car, input, spec, gearState, surface, dt) {
   const dir = fwd ? 1 : rev ? -1 : 0;
   const creeping = dir !== 0 && !engineDead && !brake && !input.hand && (!isClutchMode || engage > 0.12);
   if (creeping && car.v * dir < CREEP_SPEED) car.v += dir * CREEP_ACCEL * dt;
+  // Idle governor: in gear with no gas the engine holds the car at this gear's idle speed
+  const idleV = isClutchMode && top > 0 ? top * spec.idleRpm / spec.redline : 0;
+  const idling = creeping && idleV > 0 && engage > 0.3 && throttle < 0.05 && !car.stalled &&
+    car.v * dir <= idleV && (car.gearIdx <= 2 || car.v * dir > idleV * 0.5);
+  if (idling) car.v += dir * Math.min(idleV - car.v * dir, [1.2, 0.8, 0.55, 0.4, 0.3, 0.25][(car.gearIdx || 1) - 1] * engage * dt);
 
   // Brakes, handbrake (rear tyres lock), engine-off gear compression lock, rolling/aero drag
   let dec;
   if (input.hand) dec = HANDBRAKE_DEC * 0.72; // rear-only lock: slows less than 4-wheel brakes and induces oversteer
   else if (park) dec = PARK_DEC;
   else if (brake) dec = maxBrakeDec * Math.pow(car.brakeAmt, 0.85);
-  else if (creeping && car.v * dir <= CREEP_SPEED + 0.05) dec = 0;
+  else if (idling || (creeping && car.v * dir <= CREEP_SPEED + 0.05)) dec = 0;
   else dec = ROLL_DRAG + AERO_DRAG * car.v * car.v;
 
   // Engine off + in gear (1..6 or R): compression holds tyres unless clutch is pressed past biting point
@@ -89,7 +96,7 @@ export function stepForces(car, input, spec, gearState, surface, dt) {
     dec += gearHold * engage;
   }
 
-  if (!engineDead && dir !== 0 && !brake && !input.hand && car.v * dir > CREEP_SPEED + 0.05 && (!isClutchMode || engage > 0.15)) {
+  if (!engineDead && dir !== 0 && !brake && !input.hand && car.v * dir > Math.max(CREEP_SPEED + 0.05, idleV) && (!isClutchMode || engage > 0.15)) {
     const pull = (rev ? 2.4 : isCvt ? 1.1 : [3.0, 2.2, 1.6, 1.2, 0.95, 0.78][car.gearIdx - 1]) * engage;
     const revs = clamp01((car.rpm - vIdle) / vSpan);
     const fade = clamp01((car.v * dir - (CREEP_SPEED + 0.05)) / 2.5);
@@ -99,7 +106,7 @@ export function stepForces(car, input, spec, gearState, surface, dt) {
   }
   car.v = moveToward(car.v, 0, dec * dt);
 
-  if (top > 0 && Math.abs(car.v) > top) car.v = moveToward(car.v, Math.sign(car.v) * top, 9 * dt);
+  if (top > 0 && Math.abs(car.v) > top * reach) car.v = moveToward(car.v, Math.sign(car.v) * top * reach, 9 * dt);
 
   const gripTarget = (brake ? GRIP_BRAKING : throttle > 0 ? GRIP_ON_GAS : TYRE_GRIP) * spec.gripScale * (car.loose ? 0.72 : 1.12 * clamp(Math.pow(1300 / mass, 0.15), 0.92, 1.08));
   car.grip = moveToward(car.grip, gripTarget, 6 * dt);
