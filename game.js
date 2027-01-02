@@ -3304,23 +3304,29 @@ document.getElementById("rotate-btn").addEventListener("click", async () => {
 
 // Tilt steering (touch screens)
 const tilt = makeTilt();
+let tiltWantOn = false;
 function saveTiltSettings() {
-  try { localStorage.setItem("neondrift_tilt", JSON.stringify({ sens: tilt.sens, dead: tilt.dead, invert: tilt.invert })); } catch (e) { /* ignore */ }
+  try { localStorage.setItem("neondrift_tilt", JSON.stringify({ on: tiltWantOn, sens: tilt.sens, dead: tilt.dead, invert: tilt.invert })); } catch (e) { /* ignore */ }
 }
 try {
   const st = JSON.parse(localStorage.getItem("neondrift_tilt") || "null");
   if (st && typeof st === "object") {
+    if (typeof st.on === "boolean") tiltWantOn = st.on;
     if (Number.isFinite(st.sens)) tilt.sens = Math.max(0.5, Math.min(2, st.sens));
     if (Number.isFinite(st.dead)) tilt.dead = Math.max(0, Math.min(8, st.dead));
     if (typeof st.invert === "boolean") tilt.invert = st.invert;
   }
 } catch (e) { /* ignore */ }
 const tiltBtn = byId("tilt-btn");
-async function setTilt(on) {
+async function setTilt(on, persist = true) {
   const ok = await tilt.set(on);
+  if (persist) {
+    tiltWantOn = on ? ok : false;
+    saveTiltSettings();
+  }
   if (tiltBtn) {
     tiltBtn.title = on && !ok ? "Motion access was blocked" : "Tilt steering";
-    if (on && !ok) { tiltBtn.textContent = "OFF"; setTimeout(() => { tiltBtn.textContent = "TILT"; }, 1500); }
+    if (on && !ok && persist) { tiltBtn.textContent = "OFF"; setTimeout(() => { tiltBtn.textContent = "TILT"; }, 1500); }
     tiltBtn.classList.toggle("active", ok);
     tiltBtn.setAttribute("aria-pressed", String(ok));
   }
@@ -3328,6 +3334,11 @@ async function setTilt(on) {
   return ok;
 }
 if (tiltBtn) tiltBtn.addEventListener("click", () => { tiltBtn.blur(); setTilt(!tilt.on); });
+if (tiltWantOn) {
+  setTilt(true, false).then((ok) => {
+    if (!ok) window.addEventListener("pointerdown", () => { if (tiltWantOn && !tilt.on) setTilt(true, false); }, { once: true });
+  });
+}
 
 
 // ---------- Controls Modal, Steering Modes & Touch Layout Editor Wiring ----------
