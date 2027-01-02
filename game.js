@@ -886,6 +886,20 @@ document.addEventListener("input", (e) => {
     if (valEl) valEl.textContent = `${TOD_PRESETS[nearestPresetIdx(timeOfDay)].name} (${formatTodClock(timeOfDay)})`;
     return;
   }
+  if (e.target.hasAttribute("data-gfx-dist")) {
+    gfxQuality = "custom";
+    gfxCustom.dist = Math.max(150, Math.min(400, Number(e.target.value)));
+    saveGfxSettings();
+    const t = curTier();
+    camera.far = t.far; camera.updateProjectionMatrix();
+    scene.fog.density = t.fog;
+    const dVal = panel.querySelector("[data-gfx-dist-val]");
+    if (dVal) dVal.textContent = `${gfxCustom.dist} m`;
+    const gVal = panel.querySelector('[data-action="gfx"] .setting-val');
+    if (gVal) gVal.textContent = t.label;
+    markPauseDirty();
+    return;
+  }
   const key = e.target.dataset && e.target.dataset.view;
   if (!key) return;
   view[key] = key === "mouse" ? e.target.checked : Number(e.target.value);
@@ -1110,17 +1124,65 @@ const haloMats = [0x5ef2ff, 0xb388ff].map((color) => new THREE.MeshBasicMaterial
   color, transparent: true, opacity: 0.2, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false,
 }));
 const GFX_TIERS = {
-  low:    { id: "low",    label: "Low",    short: "LO", shadows: false, shadowSize: 0,    far: 220, cull: 175, trafficFar: 110, fog: 0.0062, spot: false, reflector: false, env: false, worldEnv: false, roadSpec: 0,    skyHalo: 0.25, stars: 0.60, lambertWorld: true,  blobTraffic: true,  highCockpit: false },
-  medium: { id: "medium", label: "Medium", short: "MD", shadows: true,  shadowSize: isTouch ? 768 : 1024,  far: 275, cull: 200, trafficFar: 120, fog: 0.0052, spot: true,  reflector: false, env: true,  worldEnv: false, roadSpec: 0.55, skyHalo: 0.65, stars: 0.85, lambertWorld: false, blobTraffic: false, highCockpit: true  },
-  high:   { id: "high",   label: "High",   short: "HI", shadows: true,  shadowSize: isTouch ? 1024 : 2048, far: 360, cull: 250, trafficFar: 150, fog: 0.0044, spot: true,  reflector: true,  env: true,  worldEnv: true,  roadSpec: 1.00, skyHalo: 1.00, stars: 1.00, lambertWorld: false, blobTraffic: false, highCockpit: true  },
+  low:    { id: "low",    label: "Low",    short: "LO", shadows: false, shadowSize: 0,    far: 220, cull: 175, trafficFar: 110, fog: 0.0062, spot: false, reflector: false, env: false, worldEnv: false, roadSpec: 0,    skyHalo: 0.25, stars: 0.60, lambertWorld: true,  blobTraffic: true,  highCockpit: false, detailScale: 0.25 },
+  medium: { id: "medium", label: "Medium", short: "MD", shadows: true,  shadowSize: isTouch ? 768 : 1024,  far: 275, cull: 200, trafficFar: 120, fog: 0.0052, spot: true,  reflector: false, env: true,  worldEnv: false, roadSpec: 0.55, skyHalo: 0.65, stars: 0.85, lambertWorld: false, blobTraffic: false, highCockpit: true,  detailScale: 0.60 },
+  high:   { id: "high",   label: "High",   short: "HI", shadows: true,  shadowSize: isTouch ? 1024 : 2048, far: 360, cull: 250, trafficFar: 150, fog: 0.0044, spot: true,  reflector: true,  env: true,  worldEnv: true,  roadSpec: 1.00, skyHalo: 1.00, stars: 1.00, lambertWorld: false, blobTraffic: false, highCockpit: true,  detailScale: 1.00 },
 };
 let gfxQuality = isTouch ? "low" : "medium";
+const gfxCustom = { dist: 220, lod: "low", shadowSize: 0, reflector: false, env: false, highCockpit: false };
+const _customTier = { ...GFX_TIERS.low, id: "custom", label: "Custom", short: "CU" };
+function syncCustomFromPreset(id) {
+  const t = GFX_TIERS[id] || GFX_TIERS.low;
+  gfxCustom.dist = t.far;
+  gfxCustom.lod = t.id;
+  gfxCustom.shadowSize = t.shadowSize;
+  gfxCustom.reflector = t.reflector;
+  gfxCustom.env = t.env;
+  gfxCustom.highCockpit = t.highCockpit;
+}
+function saveGfxSettings() {
+  try {
+    localStorage.setItem("neondrift_gfx", gfxQuality);
+    localStorage.setItem("neondrift_gfx_custom", JSON.stringify(gfxCustom));
+  } catch (e) { /* ignore */ }
+}
 const autoScale = makeAutoScale(() => resize());
 try {
   const saved = localStorage.getItem("neondrift_gfx");
-  if (saved === "low" || saved === "medium" || saved === "high") gfxQuality = saved;
+  if (saved === "low" || saved === "medium" || saved === "high" || saved === "custom") gfxQuality = saved;
+  syncCustomFromPreset(gfxQuality === "custom" ? (isTouch ? "low" : "medium") : gfxQuality);
+  const savedCustom = JSON.parse(localStorage.getItem("neondrift_gfx_custom") || "null");
+  if (savedCustom && typeof savedCustom === "object") {
+    if (Number.isFinite(savedCustom.dist)) gfxCustom.dist = Math.max(150, Math.min(400, savedCustom.dist));
+    if (savedCustom.lod === "low" || savedCustom.lod === "medium" || savedCustom.lod === "high") gfxCustom.lod = savedCustom.lod;
+    if ([0, 512, 768, 1024, 2048].includes(savedCustom.shadowSize)) gfxCustom.shadowSize = savedCustom.shadowSize;
+    if (typeof savedCustom.reflector === "boolean") gfxCustom.reflector = savedCustom.reflector;
+    if (typeof savedCustom.env === "boolean") gfxCustom.env = savedCustom.env;
+    if (typeof savedCustom.highCockpit === "boolean") gfxCustom.highCockpit = savedCustom.highCockpit;
+  }
 } catch (e) { /* ignore */ }
-const curTier = () => GFX_TIERS[gfxQuality] || GFX_TIERS.medium;
+const curTier = () => {
+  if (gfxQuality !== "custom") return GFX_TIERS[gfxQuality] || GFX_TIERS.medium;
+  const base = GFX_TIERS[gfxCustom.lod] || GFX_TIERS.low;
+  const d = gfxCustom.dist;
+  Object.assign(_customTier, base, {
+    id: "custom",
+    label: "Custom",
+    short: "CU",
+    far: d,
+    cull: Math.round(d * 0.72),
+    trafficFar: Math.round(d * 0.44),
+    fog: Math.max(0.0038, Math.min(0.0082, 1.36 / d)),
+    shadows: gfxCustom.shadowSize > 0,
+    shadowSize: gfxCustom.shadowSize,
+    reflector: gfxCustom.reflector,
+    env: gfxCustom.env,
+    worldEnv: gfxCustom.env && gfxCustom.lod === "high",
+    roadSpec: gfxCustom.env ? (gfxCustom.lod === "low" ? 0.35 : gfxCustom.lod === "medium" ? 0.55 : 1.0) : 0,
+    highCockpit: gfxCustom.highCockpit,
+  });
+  return _customTier;
+};
 let prevShadowSize = -1;
 const lambertCache = new Map();
 function getLambertFor(stdMat) {
@@ -1368,7 +1430,7 @@ function applyGraphics() {
       o.visible = tier.id !== "low";
     } else if (o.isMesh) {
       if (o.userData && o.userData.castShadow) o.castShadow = tier.shadows;
-      if (o.userData.detail) o.count = Math.ceil(o.userData.detail * (tier.id === "low" ? 0.25 : tier.id === "medium" ? 0.6 : 1)); // grass, rocks, cane
+      if (o.userData.detail) o.count = Math.ceil(o.userData.detail * (tier.detailScale ?? 1)); // grass, rocks, cane
       if (worldGroup && o.parent && (o.parent === worldGroup || o.parent.parent === worldGroup)) {
         if (!o.userData._stdMat && o.material?.isMeshStandardMaterial) o.userData._stdMat = o.material;
         if (o.userData._stdMat) {
@@ -1766,6 +1828,12 @@ function settingsHtml(isPause) {
       <button class="btn btn-ghost setting-row" type="button" data-action="tod-len"><span>Cycle length</span><span class="setting-val">${todCycleMin} min</span></button>
       <label>Time scrub <input type="range" data-tod-scrub min="0" max="100" value="${Math.round(timeOfDay * 100)}"></label>
       <button class="btn btn-ghost setting-row" type="button" data-action="gfx"><span>Graphics quality</span><span class="setting-val">${curTier().label}</span></button>
+      <label>Render distance (<span data-gfx-dist-val>${curTier().far} m</span>) <input type="range" data-gfx-dist min="150" max="400" step="25" value="${curTier().far}"></label>
+      <button class="btn btn-ghost setting-row" type="button" data-action="gfx-lod"><span>Detail / LOD</span><span class="setting-val">${GFX_TIERS[gfxCustom.lod].label}</span></button>
+      <button class="btn btn-ghost setting-row" type="button" data-action="gfx-shadows"><span>Shadows</span><span class="setting-val">${gfxCustom.shadowSize ? gfxCustom.shadowSize + " px" : "Off"}</span></button>
+      <button class="btn btn-ghost setting-row" type="button" data-action="gfx-refl"><span>Road reflections</span><span class="setting-val">${gfxCustom.reflector ? "On" : "Off"}</span></button>
+      <button class="btn btn-ghost setting-row" type="button" data-action="gfx-env"><span>Car &amp; road env</span><span class="setting-val">${gfxCustom.env ? "On" : "Off"}</span></button>
+      <button class="btn btn-ghost setting-row" type="button" data-action="gfx-mirrors"><span>FP mirrors</span><span class="setting-val">${gfxCustom.highCockpit ? "On" : "Off"}</span></button>
       <button class="btn btn-ghost setting-row" type="button" data-action="fpscap"><span>FPS cap</span><span class="setting-val">${fpsCap ? fpsCap + " FPS" : "Unlimited"}</span></button>
       ${canFull ? `<button class="btn btn-ghost setting-row" type="button" data-action="fullscreen"><span>Fullscreen</span><span class="setting-val">${document.fullscreenElement ? "On" : "Off"}</span></button>` : ""}
       <button class="btn btn-ghost setting-row" type="button" data-action="perf"><span>Perf HUD</span><span class="setting-val">${perfHud && !perfHud.classList.contains("hidden") ? "On" : "Off"}</span></button>
@@ -2766,7 +2834,40 @@ panel.addEventListener("click", (e) => {
     refreshSettingsView();
   } else if (act === "gfx") {
     gfxQuality = gfxQuality === "low" ? "medium" : gfxQuality === "medium" ? "high" : "low";
-    try { localStorage.setItem("neondrift_gfx", gfxQuality); } catch (err) { /* ignore */ }
+    syncCustomFromPreset(gfxQuality);
+    saveGfxSettings();
+    applyGraphics();
+    refreshSettingsView();
+  } else if (act === "gfx-lod") {
+    gfxQuality = "custom";
+    gfxCustom.lod = gfxCustom.lod === "low" ? "medium" : gfxCustom.lod === "medium" ? "high" : "low";
+    saveGfxSettings();
+    applyGraphics();
+    refreshSettingsView();
+  } else if (act === "gfx-shadows") {
+    gfxQuality = "custom";
+    const opts = [0, 512, 1024, 2048];
+    const idx = opts.indexOf(gfxCustom.shadowSize);
+    gfxCustom.shadowSize = opts[(idx + 1) % opts.length];
+    saveGfxSettings();
+    applyGraphics();
+    refreshSettingsView();
+  } else if (act === "gfx-refl") {
+    gfxQuality = "custom";
+    gfxCustom.reflector = !gfxCustom.reflector;
+    saveGfxSettings();
+    applyGraphics();
+    refreshSettingsView();
+  } else if (act === "gfx-env") {
+    gfxQuality = "custom";
+    gfxCustom.env = !gfxCustom.env;
+    saveGfxSettings();
+    applyGraphics();
+    refreshSettingsView();
+  } else if (act === "gfx-mirrors") {
+    gfxQuality = "custom";
+    gfxCustom.highCockpit = !gfxCustom.highCockpit;
+    saveGfxSettings();
     applyGraphics();
     refreshSettingsView();
   } else if (act === "fullscreen") {
@@ -3064,7 +3165,8 @@ const gfxBtnEl = byId("gfx-btn");
 if (gfxBtnEl) gfxBtnEl.addEventListener("click", (e) => {
   e.currentTarget.blur();
   gfxQuality = gfxQuality === "low" ? "medium" : gfxQuality === "medium" ? "high" : "low";
-  try { localStorage.setItem("neondrift_gfx", gfxQuality); } catch (err) { /* ignore */ }
+  syncCustomFromPreset(gfxQuality);
+  saveGfxSettings();
   applyGraphics();
 });
 applyGraphics();
