@@ -33,7 +33,8 @@ export function stepForces(car, input, spec, gearState, surface, dt) {
   // Longitudinal drive force F (N) -> acceleration a = F / weightKg
   car.loose = !!surface.loose;
   let driveForce = 0;
-  if (!engineDead && throttle > 0 && top > 0 && ratio < reach - 0.001 && !hold && engage > 0.02) {
+  const bog = isClutchMode && !!car.bog; // engine.js: this gear cannot pull, so no drive, creep or governor
+  if (!engineDead && !bog && throttle > 0 && top > 0 && ratio < reach - 0.001 && !hold && engage > 0.02) {
     const baseForce = fwd ? spec.driveForceN : spec.reverseForceN;
     const boost = car.launchRun ? 1.15 : 1;
     const thrCurve = Math.min(1, 0.06 + 0.94 * Math.pow(throttle, 1.05));
@@ -74,7 +75,7 @@ export function stepForces(car, input, spec, gearState, surface, dt) {
 
   // Idle creep
   const dir = fwd ? 1 : rev ? -1 : 0;
-  const creeping = dir !== 0 && !engineDead && !brake && !input.hand && (!isClutchMode || engage > 0.12);
+  const creeping = dir !== 0 && !engineDead && !bog && !brake && !input.hand && (!isClutchMode || engage > 0.12);
   if (creeping && car.v * dir < CREEP_SPEED) car.v += dir * CREEP_ACCEL * dt;
   // Idle governor: in gear with no gas the engine holds the car at this gear's idle speed
   const idleV = isClutchMode && top > 0 ? top * spec.idleRpm / spec.redline : 0;

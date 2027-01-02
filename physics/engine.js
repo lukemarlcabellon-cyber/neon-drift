@@ -7,6 +7,8 @@ export const ALMOST_STOP = 1.5 / 3.6; // m/s threshold for P/R shift and ignitio
 const CRANK_TIME = 1.0;               // s starter motor crank duration
 const FLARE_TIME = 0.55;              // s startup RPM flare duration
 const CLUTCH_BITE_MIN = 0.55;         // clutch pedal threshold to start in gear
+// Gas needed to pull away from a stop, per gear. 1st/2nd: only for a quick release. 3rd/4th: slow release only.
+const PULL_GAS = [0.08, 0.08, 0.45, 0.8, Infinity, Infinity];
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
@@ -83,6 +85,7 @@ export function stepEngine(car, input, spec, gearState, dt) {
   else if (!car.quickOff && car.t - (car.pedalAt ?? -9) < 0.8) car.quickOff = true;
   car.shudder = 0;
   car.labour = 0;
+  car.bog = false; // true while the engine cannot pull this gear: forces.js gives no help
 
   const deadNow = car.engineOn === false || car.stalled;
   const freeRev = neutral || park || !!car.air || (isClutchMode && engage < 0.18);
@@ -155,10 +158,17 @@ export function stepEngine(car, input, spec, gearState, dt) {
     const free = idle + throttle * vSpan * 0.5;
     const short = Math.max(0, 1 - wheel / idle); // how far the road speed is below idle
     const support = car.quickOff && i >= 2 ? 0 : [1, 0.8, 0.5, 0.15, 0.1, 0.08][i];
-    const drive = short > 0 ? idle + short * ((free - idle) * support - idle * [0.2, 0.55, 0.8, 1, 1.1, 1.2][i]) : wheel;
+    let drive = short > 0 ? idle + short * ((free - idle) * support - idle * [0.2, 0.55, 0.8, 1, 1.1, 1.2][i]) : wheel;
+    // Not rolling fast enough for this gear: either it pulls away (never stalls) or it bogs down (stalls)
+    if (short > 0.4) {
+      const needGas = (car.quickOff || i >= 2) && throttle < PULL_GAS[i];
+      const dumped = car.quickOff && i >= 2;
+      car.bog = !car.antiStall && (needGas || dumped);
+      if (!car.bog && !dumped && i >= 2 && throttle >= PULL_GAS[i]) drive = Math.max(drive, idle * 0.75);
+    }
     // Braked to a near stop with the clutch engaged: the wheels hold the engine and it stalls, even in 1st
     const held = (input.down || input.hand) && short > 0.4;
-    let target = clamp(free * (1 - engage) + (held ? wheel : drive) * engage, 0, limit);
+    let target = clamp(free * (1 - engage) + (held || car.bog ? wheel : drive) * engage, 0, limit);
     if (throttle > 0 && target >= limit - 40) target = Math.sin(car.t * 55) > 0 ? limit : limit - 300; // limiter bounce
     car.labour = engage * short * (1 - support);
     car.revRate = 0;
@@ -187,6 +197,7 @@ export function stepEngine(car, input, spec, gearState, dt) {
     car.revRate = 0;
     car.rpm += (rpmTarget - car.rpm) * (1 - Math.exp(-dt * kRpm));
   }
+  if (!geared) car.lug = 0; // clutch down or neutral: forget the last near-stall
   // Shake only while RPM is below idle: stronger the further below, gone within 0.25 s at idle
   const deficit = geared && !car.stalled && engage > 0.05 ? clamp01((idle - 5 - car.rpm) / (idle - 450)) : 0;
   const now = car.lugShake || 0;

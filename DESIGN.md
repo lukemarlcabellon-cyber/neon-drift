@@ -17,6 +17,7 @@ Plain static Three.js (r160) 3D car parking and free-roam driving simulator for 
 - **`map.js`**: Single source of truth for terrain (`heightAt`, `slopeAt`), 3-level car park (`G`), shared materials, `makeRoamWorld()`, 5 `CHALLENGES`, `buildMapScene()`, `makeChunkStreamer()`, `drawMinimap()`, and `createMapApi(world)` (`surfaceAt`, `obstaclesNear`, `heightAhead`).
 - **`car-visuals.js` & `gfx.js`**: GLB loading (`*_v2.glb`), material/wheel batching, procedural fallback cars, car picker, player/parked light updates.
 - **`cockpit.js`**: Per-car LHD procedural interiors, animated pedals/shifter, live wing mirrors, reverse camera, infotainment canvas, batched via `mergeGeometries`.
+  - `interior_vios_v3.glb` (edited): no hanging sun visors; `MIRROR_GLASS_C` follows the rear-view housing outline (UVs cropped to `v 0.38..0.72`); `MIRROR_CAP_L/R` include a rim, back plate and door stalk.
 - **`effects.js`**: Skid mark ring buffer (640 quads), tyre smoke & exhaust puff pool (72 sprites), collision spark pool (64 sprites), wet-road planar reflection.
 - **`sound.js`**: Real multi-RPM `.wav` crossfading + starter/shutdown one-shots + Web Audio synth fallback.
 - **`controls.js`, `lights.js`, `mobile.js`, `game.js`**: Input mapping, touch layout editor, tilt steering, camera, HUD/gauges, and game loop (`60 Hz` fixed physics timestep `FIXED_DT = 1/60`).
@@ -55,11 +56,14 @@ Plain static Three.js (r160) 3D car parking and free-roam driving simulator for 
   - Longitudinal acceleration: `a = (driveForce / weightKg)` where `driveForce = dir * thrCurve * driveForceN * launchBoost * engage * torqueCurve * (1 - 0.5 * ratio^3) * torqueMult[gearIdx - 1]`.
   - Braking: `maxBrakeDec = brakeForceN / weightKg`, `dec = maxBrakeDec * (0.16 + 0.84 * brakeAmt)`.
   - Handbrake decel: `13 m/s²`; Park decel: `20 m/s²`; Rolling drag: `0.35 + 0.0006 * v²`.
-  - Idle creep: in `D` or `R` with no brake/handbrake and clutch engaged (`> 0.12`), accelerates at `1.2 m/s²` up to `1.7 m/s` (`~6.1 km/h`).
+  - Idle creep: in `D` or `R` with no brake/handbrake and clutch engaged (`> 0.12`), accelerates at `1.2 m/s²` up to `1.7 m/s` (`~6.1 km/h`). Off in clutch mode while `car.bog` is set.
 - **Gearbox & Clutch (`gearbox.js`)**:
   - Modes: `auto` (6-speed with `0.65 s` lift-off upshift hold, `upMin = downAt + 0.10` anti-hunting hysteresis, and smooth shift RPM glide), `cvt` (`cvtRatio` `0.58..3.4`), `clutch` (H-pattern + sequential + analog clutch `0..1`), plus temporary `M` sequential shift mode.
   - Shift lock: cannot leave `P` without brake; `P` and `R` require `|v| <= 1.5/3.6 m/s`.
-  - Clutch bite: `engage = clamp01(1 - (clutch - 0.15) / 0.6)`. Dumping clutch at low speed without gas triggers `stalled = true`.
+  - Clutch bite: `engage = clamp01((0.65 - clutch) / 0.30)`. The pedal springs back at most `0.9 /s`.
+  - Quick release: the raw pedal goes from `> 0.6` to `< 0.15` within `0.8 s` (a clutch key always counts as quick).
+  - Stall rule (`PULL_GAS` in `engine.js`), applies while road speed is below 60% of the gear's idle speed: 1st/2nd/R stall on a quick release with gas `< 0.08`; 3rd needs a slow release and gas `>= 0.45`; 4th a slow release and gas `>= 0.8`; 5th/6th cannot pull away. A gear that cannot pull (`car.bog`) gets no drive force, creep or idle governor.
+  - Stall trigger: RPM `< 500` with engage `> 0.5` for `0.25 s`, also when braked to a stop in gear. Anti-stall ON disables `car.bog` and the stall. Restart with ENG while holding the clutch or in neutral.
   - Launch control (`Free Roam`): `D` + stopped + armed + brake + gas holds `launchRpm`; releasing brake launches with `1.15x` boost until `100 km/h` (`LAUNCH_TOP = 27.78 m/s`).
 - **Steering (`steering.js`)**:
   - `PARK_SPEED = 20/3.6 m/s`, `UNDERSTEER_SPEED = 20 m/s`, `STEER_RATE = 3.2 rad/s`.
