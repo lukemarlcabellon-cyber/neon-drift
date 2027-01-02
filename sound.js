@@ -76,7 +76,7 @@ export function createSound() {
       src.buffer = l.buf; src.loop = true;
       const gain = ac.createGain(); gain.gain.value = 0;
       src.connect(gain); gain.connect(l.raw ? sampleBus : sampleFilter); src.start();
-      activeNodes.push({ rpm: l.rpm, hz: l.hz, vol: l.vol || 1, src, gain });
+      activeNodes.push({ rpm: l.rpm, hz: l.hz, raw: l.raw, vol: l.vol || 1, src, gain });
     }
   }
 
@@ -208,8 +208,8 @@ export function createSound() {
       for (let i = 0; i < n; i++) {
         const node = activeNodes[i];
         // Recordings with a measured pitch (hz) all play the same note, so a crossfade sounds like one engine
-        const rate = node.hz ? (rpm * (239 / 5500)) / node.hz : rpm / node.rpm;
-        node.src.playbackRate.setTargetAtTime(Math.min(node.hz ? 2.1 : 1.48, Math.max(0.45, rate * pitchMul)), t, 0.02);
+        const rate = node.raw ? rpm / spec.idleRpm : node.hz ? (rpm * (239 / 5500)) / node.hz : rpm / node.rpm;
+        node.src.playbackRate.setTargetAtTime(Math.min(node.hz ? 2.1 : 1.48, Math.max(0.45, rate * (node.raw ? 1 : pitchMul))), t, 0.02);
         const idlePair = n > 1 && !activeNodes[lo].hz && activeNodes[hi].hz; // idle note differs: switch quickly
       const mix = Math.max(0, Math.min(1, idlePair ? (blend - 0.1) / 0.2 : (blend - 0.25) / 0.5));
         const w = lo === hi ? (i === lo ? 1 : 0) : i === lo ? Math.cos(mix * Math.PI * 0.5) : i === hi ? Math.sin(mix * Math.PI * 0.5) : 0;

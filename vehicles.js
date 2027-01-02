@@ -99,14 +99,14 @@ export const VEHICLES = {
     },
     sounds: {
       layers: [
-        { rpm: 800, url: "./sounds/vios/rpm_800.wav" },
+        { rpm: 800, url: "./sounds/civic/idle.wav", vol: 2.65, raw: true },
         { rpm: 2000, url: "./sounds/vios/rpm_2000.wav", hz: 120 },
         { rpm: 5500, url: "./sounds/vios/rpm_5500.wav", hz: 239 },
       ],
       start: "./sounds/civic/start.wav",
-      gain: 0.18,
+      gain: 0.5, startVol: 0.45, startXfade: 0.3,
       pitchMul: 0.92,
-      startPitch: 0.92,
+      startPitch: 1.0,
     },
   },
   innova: {
@@ -218,7 +218,7 @@ export const VEHICLES = {
       ],
       start: "./sounds/hilux/start.wav",
       gain: 0.58,
-      idleBase: 0.62, // idle as loud as the starter
+      idleBase: 0.52, startVol: 0.30, // idle as loud as the starter
       pitchMul: 1.0,
       startPitch: 1.0,
     },
