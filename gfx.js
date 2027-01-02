@@ -34,33 +34,24 @@ function makeAsphaltTextures() {
   const rImg = rx.createImageData(S, S);
   const rng = mulberry32(1337);
 
-  // Low-frequency puddle field (tileable via sin/cos harmonics)
+  // Fine worn asphalt aggregate (no repeating glossy puddle ovals)
   for (let y = 0; y < S; y++) {
-    const uy = (y / S) * Math.PI * 2;
     for (let x = 0; x < S; x++) {
-      const ux = (x / S) * Math.PI * 2;
       const i = (y * S + x) * 4;
-      const wave =
-        0.5 +
-        0.22 * Math.sin(ux * 2 + 0.4) * Math.cos(uy * 2 - 0.7) +
-        0.16 * Math.sin(ux * 3 - uy * 2 + 1.3) +
-        0.12 * Math.cos(ux + uy * 3 - 0.5);
-      const grain = (rng() - 0.5) * 26;
-      const speck = rng() > 0.93 ? 16 : rng() < 0.06 ? -10 : 0;
-      const damp = wave > 0.62 ? (wave - 0.62) / 0.38 : 0; // wet slick patches
+      const grain = (rng() - 0.5) * 24;
+      const speck = rng() > 0.93 ? 14 : rng() < 0.06 ? -10 : 0;
 
-      const base = Math.max(10, Math.min(54, Math.round(23 + grain * 0.45 + speck * 0.5 - damp * 7)));
+      const base = Math.max(12, Math.min(54, Math.round(24 + grain * 0.42 + speck * 0.45)));
       dImg.data[i] = base;
       dImg.data[i + 1] = base;
-      dImg.data[i + 2] = Math.min(68, base + 7);
+      dImg.data[i + 2] = Math.min(68, base + 6);
       dImg.data[i + 3] = 255;
 
-      const bVal = Math.max(0, Math.min(255, Math.round((128 + grain * 2.4 + speck * 2) * (1 - damp * 0.65) + damp * 118)));
+      const bVal = Math.max(0, Math.min(255, Math.round(128 + grain * 2.1 + speck * 1.6)));
       bImg.data[i] = bImg.data[i + 1] = bImg.data[i + 2] = bVal;
       bImg.data[i + 3] = 255;
 
-      // Roughness: wet patches are glossy (~45/255), dry aggregate is matte (~205/255)
-      const rVal = Math.max(32, Math.min(238, Math.round(205 - damp * 155 + grain * 0.5)));
+      const rVal = Math.max(180, Math.min(238, Math.round(210 + grain * 0.65)));
       rImg.data[i] = rImg.data[i + 1] = rImg.data[i + 2] = rVal;
       rImg.data[i + 3] = 255;
     }
@@ -69,11 +60,11 @@ function makeAsphaltTextures() {
   bx.putImageData(bImg, 0, 0);
   rx.putImageData(rImg, 0, 0);
 
-  // Subtle tar seams
-  dx.strokeStyle = "rgba(8, 8, 14, 0.42)";
-  dx.lineWidth = 1.4;
-  rx.strokeStyle = "rgba(45, 45, 45, 0.6)";
-  rx.lineWidth = 2.0;
+  // Subtle matte tar seams
+  dx.strokeStyle = "rgba(8, 8, 14, 0.35)";
+  dx.lineWidth = 1.2;
+  rx.strokeStyle = "rgba(185, 185, 185, 0.5)";
+  rx.lineWidth = 1.4;
   for (let s = 0; s < 3; s++) {
     dx.beginPath();
     rx.beginPath();

@@ -194,17 +194,14 @@ function makeAsphaltTextures() {
   const dImg = dx.createImageData(S, S), bImg = bx.createImageData(S, S), rImg = rx.createImageData(S, S);
   const rng = mulberry32(1337);
   for (let y = 0; y < S; y++) {
-    const uy = (y / S) * Math.PI * 2;
     for (let x = 0; x < S; x++) {
-      const ux = (x / S) * Math.PI * 2, i = (y * S + x) * 4;
-      const wave = 0.5 + 0.22 * Math.sin(ux * 2 + 0.4) * Math.cos(uy * 2 - 0.7) + 0.16 * Math.sin(ux * 3 - uy * 2 + 1.3) + 0.12 * Math.cos(ux + uy * 3 - 0.5);
+      const i = (y * S + x) * 4;
       const grain = (rng() - 0.5) * 20, speck = rng() > 0.92 ? 14 : rng() < 0.07 ? -10 : 0;
-      const damp = wave > 0.66 ? (wave - 0.66) / 0.34 : 0;
-      const base = Math.max(15, Math.min(58, Math.round(26 + grain * 0.38 + speck * 0.42 - damp * 5)));
+      const base = Math.max(15, Math.min(58, Math.round(26 + grain * 0.38 + speck * 0.42)));
       dImg.data[i] = base; dImg.data[i + 1] = base; dImg.data[i + 2] = Math.min(70, base + 5); dImg.data[i + 3] = 255;
-      const bVal = Math.max(0, Math.min(255, Math.round((128 + grain * 2.2 + speck * 1.8) * (1 - damp * 0.45) + damp * 124)));
+      const bVal = Math.max(0, Math.min(255, Math.round(128 + grain * 2.1 + speck * 1.6)));
       bImg.data[i] = bImg.data[i + 1] = bImg.data[i + 2] = bVal; bImg.data[i + 3] = 255;
-      const rVal = Math.max(108, Math.min(240, Math.round(204 - damp * 78 + grain * 0.55)));
+      const rVal = Math.max(180, Math.min(240, Math.round(212 + grain * 0.65)));
       rImg.data[i] = rImg.data[i + 1] = rImg.data[i + 2] = rVal; rImg.data[i + 3] = 255;
     }
   }
