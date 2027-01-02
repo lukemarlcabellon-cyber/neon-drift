@@ -1117,6 +1117,7 @@ export function buildRoundedCarMesh({
     ug.rotation.x = -Math.PI / 2;
     ug.scale.set(3.3, 5.6, 1);
     ug.position.y = 0.042;
+    ug.visible = false;
     g.add(ug);
     out.glow = ug;
 

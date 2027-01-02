@@ -71,7 +71,8 @@ export function makeLights({ player, night, spotEnabled = () => true, typing }) 
       player.pool.position.z = hi ? 17 : 10.2;
     }
     if (player.glow) {
-      player.glow.material.opacity = allowSpot ? nightAmt * (main === "off" ? 0.12 : 0.75) : 0;
+      player.glow.visible = false;
+      player.glow.material.opacity = 0;
     }
     for (const spot of player.headLights) { // intensity, not visibility: avoids shader rebuild stutter
       spot.intensity = beamOn && allowSpot ? (hi ? 60 : 26) * dim : 0;

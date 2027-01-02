@@ -1174,6 +1174,30 @@ function addWorldDetails(g, wd, ox, oz, mats) {
         }
       });
     });
+    // Outer roads (highways, coastal, port/market, east loop): street lights on alternating sides
+    const addOuterLamp = (mx, mz, rotY) => {
+      if (mx < 555 && mz > 20 && mz < 500) return;
+      if (mx > 1135 && mx < 1305 && Math.abs(mz - 480) < 16) return;
+      if (wd.coast && mz > wd.coast.sea - 2) return;
+      if (isOnAnyRoad(wd, mx, mz, 0.9)) return;
+      const lx = mx + ox, lz = mz + oz;
+      for (const l of lampList) {
+        const dx = l.x - lx, dz = l.z - lz;
+        if (dx * dx + dz * dz < 16 * 16) return;
+      }
+      lampList.push({ x: lx, z: lz, rotY });
+    };
+    for (const r of wd.roads) {
+      if (r.w >= r.d && r.w >= 40) {
+        for (let mx = r.x + 18, i = 0; mx <= r.x + r.w - 18; mx += 36, i++) {
+          addOuterLamp(mx, i % 2 === 0 ? r.z - 1.1 : r.z + r.d + 1.1, i % 2 === 0 ? 0 : Math.PI);
+        }
+      } else if (r.d > r.w && r.d >= 40) {
+        for (let mz = r.z + 18, i = 0; mz <= r.z + r.d - 18; mz += 36, i++) {
+          addOuterLamp(i % 2 === 0 ? r.x - 1.1 : r.x + r.w + 1.1, mz, i % 2 === 0 ? Math.PI / 2 : -Math.PI / 2);
+        }
+      }
+    }
   } else {
     const rng = mulberry32(808);
     for (const o of wd.obstacles) {
