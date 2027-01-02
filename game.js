@@ -1201,6 +1201,15 @@ function applyTimeOfDay() {
   skyDome.uniforms.uHalo.value = tier.skyHalo * sunFade;
   skyDome.uniforms.uStarAmt.value = (p0.stars + (p1.stars - p0.stars) * u) * tier.stars;
   skyDome.uniforms.uCloudAmt.value = tier.id === "low" ? 0 : tier.id === "medium" ? 0.65 : 1.0;
+  if (mapMats?.water) {
+    const wu = mapMats.water.uniforms;
+    wu.uSunDir.value.copy(_todSunDir);
+    wu.uSunCol.value.copy(sun.color);
+    wu.uZenith.value.copy(skyDome.uniforms.uZenith.value);
+    wu.uHorizon.value.copy(scene.fog.color);
+    wu.uFogDensity.value = scene.fog.density;
+    wu.uSpecAmt.value = tier.id === "low" ? 0.18 : tier.id === "medium" ? 0.70 : 1.0;
+  }
 
   // Staggered building windows & night halos (off in daytime)
   const rampGroup = (arr) => {
@@ -2361,6 +2370,7 @@ function frame(now) {
   player.interior.visible = !!inCar;
   syncModel(inCar);
   if (skyDome.uniforms.uCloudAmt.value > 0) skyDome.uniforms.uTime.value = clockT;
+  if (mapMats?.water) mapMats.water.uniforms.uTime.value = clockT;
   const skipPausedRender = state === "paused" && !picker?.open && !pauseDirty;
   if (!skipPausedRender) {
     if (state === "paused") updateCamera(0);

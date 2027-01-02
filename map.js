@@ -371,6 +371,73 @@ function makePMarkerTexture() {
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
 }
 
+function makeWaterShaderMaterial() {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uTime: { value: 0 },
+      uSunDir: { value: new THREE.Vector3(0.45, 0.82, 0.31) },
+      uSunCol: { value: new THREE.Color(0xe4ecff) },
+      uZenith: { value: new THREE.Color(0x03040b) },
+      uHorizon: { value: new THREE.Color(0x0c1026) },
+      uFogDensity: { value: 0.0042 },
+      uSpecAmt: { value: 1.0 },
+    },
+    vertexShader: `
+      varying vec3 vWorldPos;
+      void main() {
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vWorldPos = wp.xyz;
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: `
+      uniform float uTime;
+      uniform vec3 uSunDir;
+      uniform vec3 uSunCol;
+      uniform vec3 uZenith;
+      uniform vec3 uHorizon;
+      uniform float uFogDensity;
+      uniform float uSpecAmt;
+      varying vec3 vWorldPos;
+
+      void main() {
+        vec2 p = vWorldPos.xz;
+        float t = uTime;
+        float w1 = sin(p.x * 0.28 + p.y * 0.19 + t * 1.45) * 0.035;
+        float w2 = cos(p.x * 0.17 - p.y * 0.33 + t * 1.15) * 0.030;
+        float w3 = sin((p.x + p.y) * 0.55 - t * 2.1) * 0.015;
+        vec3 n = normalize(vec3(-(w1 + w3), 1.0, -(w2 - w3)));
+
+        vec3 viewDir = normalize(cameraPosition - vWorldPos);
+        float ndv = max(dot(viewDir, n), 0.0);
+        float fresnel = 0.04 + 0.96 * pow(1.0 - ndv, 4.0);
+
+        vec3 reflDir = reflect(-viewDir, n);
+        float rh = clamp(reflDir.y, 0.0, 1.0);
+        vec3 skyRefl = mix(uHorizon, uZenith, smoothstep(0.0, 0.65, rh));
+        vec3 deepCol = mix(vec3(0.015, 0.06, 0.11), uHorizon * 0.38, 0.45);
+        vec3 col = mix(deepCol, skyRefl, fresnel * 0.88);
+
+        if (uSpecAmt > 0.01) {
+          vec3 sDir = normalize(uSunDir);
+          vec3 hVec = normalize(sDir + viewDir);
+          float spec = pow(max(dot(n, hVec), 0.0), 110.0) * 1.15 * uSpecAmt;
+          col += uSunCol * spec * smoothstep(-0.02, 0.15, sDir.y);
+        }
+
+        float dist = length(cameraPosition - vWorldPos);
+        float fogF = 1.0 - exp(-uFogDensity * uFogDensity * dist * dist);
+        col = mix(col, uHorizon, clamp(fogF, 0.0, 1.0));
+
+        gl_FragColor = vec4(col, 1.0);
+        #include <colorspace_fragment>
+      }
+    `,
+    toneMapped: false,
+    fog: false,
+  });
+}
+
 export function createMapMaterials() {
   const asphalt = makeAsphaltTextures();
   const groundTex = makeGroundTexture();
@@ -401,6 +468,7 @@ export function createMapMaterials() {
     foliage2: new THREE.MeshStandardMaterial({ map: foliageTex, color: 0x679976, emissive: 0x04100a, roughness: 0.82, metalness: 0.0 }),
     barrier: new THREE.MeshStandardMaterial({ map: makeStripeTexture(), roughness: 0.74, metalness: 0.05 }),
     darkTrim: new THREE.MeshStandardMaterial({ color: 0x2e324a, roughness: 0.50, metalness: 0.45 }),
+    water: makeWaterShaderMaterial(),
     edgeCyan: new THREE.MeshBasicMaterial({ color: 0xd8d8d0 }),
     edgePurple: new THREE.MeshBasicMaterial({ color: 0xd8d8d0 }),
     dash: new THREE.MeshBasicMaterial({ color: 0xb7bce6 }),
@@ -1029,7 +1097,7 @@ export function buildMapScene(wd, mats, makeParkedCarMesh) {
 
   applyHills(g);
   if (wd.kind === "roam") addDistrictScenery(g, wd, mats);
-  if (wd.coast) { addCoast(g, wd, ox, oz); addYards(g, wd, ox, oz); }
+  if (wd.coast) { addCoast(g, wd, ox, oz, mats); addYards(g, wd, ox, oz, mats); }
   if (wd.kind === "roam") { addOffroadScene(g, wd, ox, oz); addTougeScene(g, wd, ox, oz, mats); addVerges(g, wd, ox, oz); addNeon(g, wd, ox, oz); applyRelief(g, wd); }
   return { group: g, targetFx };
 }
@@ -1272,7 +1340,7 @@ function makeWaterMaterial(w, d) {
   return new THREE.MeshBasicMaterial({ map, color: 0x8c96a0 });
 }
 
-function addYards(g, wd, ox, oz) {
+function addYards(g, wd, ox, oz, mapM) {
   const add = (w, h, d, x, y, z, mat) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.set(x + ox, heightAt(x + ox) + y, z + oz); g.add(m); return m; };
   const mats = new Map();
   const mat = (c) => { if (!mats.has(c)) mats.set(c, new THREE.MeshStandardMaterial({ color: c, roughness: 0.7, emissive: c, emissiveIntensity: 0.18 })); return mats.get(c); };
@@ -1290,7 +1358,7 @@ function addYards(g, wd, ox, oz) {
     }
   }
   // Port water and the visible edge of the world
-  const water = new THREE.Mesh(new THREE.PlaneGeometry(232, 205), makeWaterMaterial(232, 205));
+  const water = new THREE.Mesh(new THREE.PlaneGeometry(232, 205), mapM.water);
   water.rotation.x = -Math.PI / 2; water.position.set(116 + ox, 0.04, 897.5 + oz); water.userData.isGround = true; g.add(water);
   const wall = new THREE.MeshStandardMaterial({ color: 0x2e324a }), glow = new THREE.MeshBasicMaterial({ color: 0x8a8a84 });
   const edge = (w, d, x, z) => { add(w, 1.1, d, x, 0.55, z, wall); add(w, 0.12, d, x, 1.16, z, glow); };
@@ -1298,7 +1366,7 @@ function addYards(g, wd, ox, oz) {
   for (let z = 0; z < wd.d; z += 20) { edge(0.5, 20, -0.25, z + 10); edge(0.5, 20, wd.w + 0.25, z + 10); }
 }
 
-function addCoast(g, wd, ox, oz) {
+function addCoast(g, wd, ox, oz, mats) {
   const { x0, x1, sand, sea, pier: p } = wd.coast;
   const y = heightAt((x0 + x1) / 2 + ox);
   const std = (color, extra) => new THREE.MeshStandardMaterial({ color, roughness: 0.9, ...extra });
@@ -1314,7 +1382,7 @@ function addCoast(g, wd, ox, oz) {
   const map = new THREE.CanvasTexture(c); map.colorSpace = THREE.SRGBColorSpace;
   map.wrapS = map.wrapT = THREE.RepeatWrapping; map.repeat.set((x1 - x0) / 10, (sea - sand) / 10);
   flat(x0, x1, sand, sea, 0.03, std(0xffffff, { map }));
-  flat(x0, x1, sea, wd.d + 320, 0.04, makeWaterMaterial(x1 - x0, wd.d + 320 - sea));
+  flat(x0, x1, sea, wd.d + 320, 0.04, mats.water);
   flat(x0, x1, sea, sea + 1.2, 0.05, new THREE.MeshBasicMaterial({ color: 0x8fe9ff, transparent: true, opacity: 0.55 }));
   const wood = std(0x6e4f38), rail = std(0x8a6a4a);
   flat(p.x0, p.x1, sea - 2, p.z1, 0.07, wood);
