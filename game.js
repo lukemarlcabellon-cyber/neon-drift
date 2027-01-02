@@ -1404,35 +1404,6 @@ function cycleTimeOfDay() {
 
 function applyGraphics() {
   const tier = curTier();
-  // City ambient boost + 4 pooled real street PointLights on the nearest lamps (Medium/High)
-  const inCity = !world || world.kind !== "roam" || (car.x < 560 && car.z < 520);
-  cityGlow += ((inCity ? 1 : 0) - cityGlow) * Math.min(1, dt * 2.5);
-  hemiLight.intensity = baseHemiI + 0.28 * todGlow * cityGlow;
-  sun.intensity = baseSunI + 0.16 * todGlow * cityGlow;
-  const lampOn = Math.max(0, Math.min(1, (todGlow - 0.18) / 0.42));
-  if (tier.spot && lampOn > 0.04 && worldLamps.length) {
-    const px = player.group.position.x, pz = player.group.position.z;
-    for (let k = 0; k < 4; k++) { _slIdx[k] = -1; _slD2[k] = 2304; }
-    for (let i = 0; i < worldLamps.length; i++) {
-      const l = worldLamps[i], dx = l.x - px, dz = l.z - pz, d2 = dx * dx + dz * dz;
-      if (d2 >= _slD2[3]) continue;
-      let pos = 3;
-      while (pos > 0 && d2 < _slD2[pos - 1]) {
-        _slD2[pos] = _slD2[pos - 1]; _slIdx[pos] = _slIdx[pos - 1]; pos--;
-      }
-      _slD2[pos] = d2; _slIdx[pos] = i;
-    }
-    for (let k = 0; k < 4; k++) {
-      const idx = _slIdx[k], pl = streetLights[k];
-      if (idx < 0) { pl.intensity = 0; continue; }
-      const l = worldLamps[idx], d = Math.sqrt(_slD2[k]);
-      const fade = Math.max(0, Math.min(1, (48 - d) / 20));
-      pl.position.set(l.x, l.y, l.z);
-      pl.intensity = lampOn * 32 * fade;
-    }
-  } else {
-    for (let k = 0; k < 4; k++) streetLights[k].intensity = 0;
-  }
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isTouch ? 1.75 : 2));
   renderer.shadowMap.enabled = tier.shadows;
   renderer.shadowMap.autoUpdate = false;
