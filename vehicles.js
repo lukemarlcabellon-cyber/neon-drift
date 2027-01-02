@@ -152,7 +152,7 @@ export const VEHICLES = {
     },
     sounds: {
       layers: [
-        { rpm: 800, url: "./sounds/innova/rpm_800.wav" },
+        { rpm: 800, url: "./sounds/innova/idle.wav", raw: true },
         { rpm: 1600, url: "./sounds/innova/rpm_1600.wav", vol: 2.6 },
         { rpm: 2400, url: "./sounds/innova/rpm_2400.wav", vol: 1.8 },
         { rpm: 3400, url: "./sounds/innova/rpm_3400.wav" },
@@ -160,7 +160,7 @@ export const VEHICLES = {
       ],
       start: "./sounds/innova/start.wav",
       gain: 0.56,
-      idleBase: 0.54, startVol: 0.30, // idle as loud as the starter
+      idleBase: 0.54, startVol: 0.30, startXfade: 0.8, // idle as loud as the starter
       pitchMul: 1.0,
       startPitch: 1.0,
     },
@@ -210,7 +210,7 @@ export const VEHICLES = {
     },
     sounds: {
       layers: [
-        { rpm: 800, url: "./sounds/hilux/rpm_800.wav" },
+        { rpm: 800, url: "./sounds/hilux/idle.wav", raw: true },
         { rpm: 1500, url: "./sounds/hilux/rpm_1500.wav" },
         { rpm: 2300, url: "./sounds/hilux/rpm_2300.wav" },
         { rpm: 3500, url: "./sounds/hilux/rpm_3500.wav" },
@@ -218,7 +218,7 @@ export const VEHICLES = {
       ],
       start: "./sounds/hilux/start.wav",
       gain: 0.58,
-      idleBase: 0.52, startVol: 0.30, // idle as loud as the starter
+      idleBase: 0.52, startVol: 0.30, startXfade: 0.8, // idle as loud as the starter
       pitchMul: 1.0,
       startPitch: 1.0,
     },

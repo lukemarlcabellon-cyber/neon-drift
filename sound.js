@@ -12,7 +12,7 @@ export function createSound() {
 
   let engBus = null, engGain = null, engTone = null, engDrive = null, shaper = null;
   let sampleBus = null, sampleFilter = null;
-  let activeBankId = null, activeNodes = [], starterUntil = 0;
+  let activeBankId = null, activeNodes = [], starterUntil = 0, starterNode = null;
   const bankCache = new Map();
   const rawCache = new Map();
 
@@ -211,12 +211,18 @@ export function createSound() {
         const rate = node.raw ? rpm / spec.idleRpm : node.hz ? (rpm * (239 / 5500)) / node.hz : rpm / node.rpm;
         node.src.playbackRate.setTargetAtTime(Math.min(node.hz ? 2.1 : 1.48, Math.max(0.45, rate * (node.raw ? 1 : pitchMul))), t, 0.02);
         const idlePair = n > 1 && !activeNodes[lo].hz && activeNodes[hi].hz; // idle note differs: switch quickly
-      const mix = Math.max(0, Math.min(1, idlePair ? (blend - 0.1) / 0.2 : (blend - 0.25) / 0.5));
+      const mix = Math.max(0, Math.min(1, idlePair || activeNodes[lo].raw ? (blend - 0.05) / 0.25 : (blend - 0.25) / 0.5));
         const w = lo === hi ? (i === lo ? 1 : 0) : i === lo ? Math.cos(mix * Math.PI * 0.5) : i === hi ? Math.sin(mix * Math.PI * 0.5) : 0;
         node.gain.gain.setTargetAtTime(w * node.vol, t, 0.03);
       }
       let lvl = active ? (bank.idleBase + ratio * 0.28 + thr * 0.34) * bank.gain : 0;
-      if (t < starterUntil && !(bank.startXfade && thr > 0.05)) lvl *= Math.max(0, Math.min(1, 1 - (starterUntil - t) / (bank.startXfade || 0.6)));
+      if (thr > 0.05 && t < starterUntil && starterNode) {
+        const sg = starterNode.g.gain;
+        sg.cancelScheduledValues(t); sg.setTargetAtTime(0, t, 0.04);
+        starterNode.src.stop(t + 0.25);
+        starterUntil = 0; starterNode = null;
+      }
+      if (t < starterUntil) lvl *= Math.max(0, Math.min(1, 1 - (starterUntil - t) / (bank.startXfade || 0.6)));
       let tc = 0.04;
       if (active && rpm > spec.redline - 120) { lvl *= 0.55 + 0.45 * (Math.sin(t * Math.PI * 2 * 11) > 0 ? 1 : 0); tc = 0.012; }
       const maxFreq = inCar ? 2600 : 7500;
@@ -329,6 +335,7 @@ export function createSound() {
     if (bank.startPitch && bank.startPitch !== 1) src.playbackRate.value = bank.startPitch;
     const g = ac.createGain(); g.gain.value = bank.startVol;
     src.connect(g); g.connect(master); src.start();
+    starterNode = { src, g };
     const dur = bank.startBuf.duration / (bank.startPitch || 1);
     if (bank.startXfade) { // hand over to the idle loop instead of playing on top of it
       const end = ac.currentTime + dur;
